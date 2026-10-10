@@ -1,0 +1,42 @@
+the follow up question is excatly who or what labels issues because that could directly conflict with what we just created
+
+---
+
+i'm starting to think we should break out the label schema to docs/reference or similar and have the skill simply point there as the source to use. like just create our own json or yaml schema ref for the repo
+
+---
+
+yeah lets review it
+
+---
+
+[bb system]
+
+@thread:thr_t95vnkizqg completed:
+
+Reviewed `636a26d..HEAD` read-only: two commits, three files. **Found 1 serious issue and 2 minor issues.** No files, commits, or GitHub state were changed.
+
+1. **Serious — A failed GitHub read can be reported as successful validation or a triaged backlog.**  
+   File: [.agents/skills/issue-triage/SKILL.md:43](/Users/basher8383/.bb/plugins/environment-git-worktree/host-data/worktrees/thr_ze38zt4484-1/Zammad-MCP/.agents/skills/issue-triage/SKILL.md:43), also lines 55–56 and 73.  
+   Both commands now pipe `gh` into external `jq`, without requiring `pipefail` or separately checking the `gh` exit status. If `gh` fails before producing JSON, `jq` receives empty input, prints nothing, and exits successfully. The existence check can therefore appear to pass; the selection command can trigger “the backlog is triaged.” I reproduced the empty-input case with a failing producer: the pipeline exited **0**. Require upstream failure propagation and stop on any command failure before interpreting empty output.
+
+2. **Minor — The skill still defines two flag-selection rules independently of the JSON source of truth.**  
+   File: [.agents/skills/issue-triage/SKILL.md:111](/Users/basher8383/.bb/plugins/environment-git-worktree/host-data/worktrees/thr_ze38zt4484-1/Zammad-MCP/.agents/skills/issue-triage/SKILL.md:111), also line 112.  
+   The action table hardcodes when to propose `needs:duplicate-review` and `needs:owner-review`, duplicating the definitions in `labels.json` lines 63–64. They agree today, but changing a flag name or its applicability in the JSON would leave a competing instruction in the skill. Have the action table direct the agent to the applicable flag in the JSON. The sample proposal and command examples are illustrative; this finding concerns the normative action rules.
+
+3. **Minor — Unconditional legacy replacements can conflict with classification from verified evidence.**  
+   File: [docs/reference/labels.json:82](/Users/basher8383/.bb/plugins/environment-git-worktree/host-data/worktrees/thr_ze38zt4484-1/Zammad-MCP/docs/reference/labels.json:82), with mappings at lines 69–71.  
+   “Add its replacement when it has one” requires, for example, `effort:high` → `effort:large`. But the effort guidance requires a fresh estimate, and a three-hour issue must receive `effort:medium`. Likewise, an old `type:enhancement` label can conflict with a verified bug classification. Following both instructions could produce two labels in an exactly-one group. Clarify that replacements are migration hints and that the verified classification and group limits take precedence.
+
+The checks otherwise passed:
+
+- **Both jq filters are syntactically correct.** The selection filter selected controlled cases with missing labels, four areas, an unknown group label, and legacy labels; it skipped compliant cases and bot-authored issues. Its behavior matches the description at line 71.
+- **Every label named in the JSON exists on GitHub**, including legacy and bot-owned labels. The existence filter correctly checks group labels, flags, and non-null replacement targets. It does not check legacy names or bot-owned names; all of those were checked separately during this review.
+- **The JSON is structurally consistent:** names are unique across categories, group limits are valid, group labels match their prefixes, and every non-null replacement belongs to an allowed group.
+- **Earlier findings 3–7 are resolved:** the verdicts are distinguished and have actions; duplicate closure has the correct command and mapping; high priority takes precedence; effort thresholds use hours throughout; and GitHub read commands are expressly permitted.
+- **The approval and untrusted-input boundaries remain intact.** GitHub writes require approval of the current proposal in the current conversation.
+- The maintainer’s accepted **200-issue limit** was not reopened.
+
+Entire provided checkpoint metadata but no intent summaries, so this review relies on th
+
+[... output truncated ...]

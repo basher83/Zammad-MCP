@@ -1,0 +1,42 @@
+{
+  "cli_version": "0.11.4",
+  "checkpoint_id": "01M4HV9N1XSQV240MWMGH4PE5S",
+  "session_id": "342a163b-f12d-4237-a0a6-4d4f86db42b8",
+  "strategy": "manual-commit",
+  "created_at": "2026-10-10T02:46:57.0023Z",
+  "branch": "bb/orchestrate-coding-agents-thr_ze38zt4484",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "b1c3d44c4111",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 144,
+    "cache_creation_tokens": 122856,
+    "cache_read_tokens": 5448540,
+    "output_tokens": 42830,
+    "api_call_count": 63
+  },
+  "session_metrics": {
+    "turn_count": 1
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 2,
+      "user_lines_added": 7,
+      "user_lines_removed": 3,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".agents/skills/issue-triage/SKILL.md": 6,
+        "docs/reference/labels.json": 1
+      },
+      "user_removed_per_file": {
+        ".agents/skills/issue-triage/SKILL.md": 2,
+        "docs/reference/labels.json": 1
+      }
+    }
+  ]
+}
