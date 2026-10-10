@@ -1,0 +1,7 @@
+> build-and-review
+
+thats not really a name that fits the task though ... its issue triage
+
+---
+
+got it, my mix up too. ok so another session created .bb/skills/task-and-review but your version is actually better detailed. I told the other agent to make it a bit more broad as a task-and-review with asking the user to confirm the reviewer so i can use it no matter the parent but that agent was more vague than the one you have. so lets merge in yours given what i just said
