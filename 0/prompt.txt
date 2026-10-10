@@ -1,0 +1,5 @@
+yup i'll deconflict with the other agent thanks. and yes squash to triage and its fix.
+
+---
+
+alright, i feel like we should probably address those findings first before pr right?
