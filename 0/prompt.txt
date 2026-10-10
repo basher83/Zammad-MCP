@@ -1,0 +1,34 @@
+[bb system]
+
+@thread:thr_t95vnkizqg completed:
+
+Entire Review:
+
+Reviewed `0553fb3e27e181e14091d65b8094601c66ee44d8..HEAD`: one commit, two files. I inspected the diff, repository layout, installed `gh` help, live labels and issues, and ran the selection query. Entire returned checkpoint metadata but no intent summary; findings rely on the diff and your stated requirements. No files or GitHub state were changed.
+
+All findings are in [.agents/skills/issue-triage/SKILL.md](/Users/basher8383/.bb/plugins/environment-git-worktree/host-data/worktrees/thr_ze38zt4484-1/Zammad-MCP/.agents/skills/issue-triage/SKILL.md).
+
+1. **Serious — The selection query does not enforce the candidate scheme. Line 95.**  
+   It counts label prefixes without checking permitted names, and checks only the minimum area count. An issue with `area:web`—an existing repository label excluded from this scheme—or four area labels passes if its other counts are correct. I tested both cases through `gh`’s jq evaluator; neither was selected. Consequently, line 99 can declare the backlog triaged while incompatible labels remain. Check membership in the candidate sets and enforce the upper area limit.
+
+2. **Minor — The 200-issue limit makes the backlog-completion claim unreliable. Lines 89–99.**  
+   Filtering happens after `gh` retrieves at most 200 open issues. If those are compliant or bot-authored, the query can return nothing while older human issues still need triage. There are currently only 21 open issues, so this does not affect today’s result. Paginate, or explicitly limit the completion claim to the retrieved window and detect truncation.
+
+3. **Minor — The verdict definitions overlap, and one verdict has no action. Lines 116–118 and 134–138.**  
+   “The code no longer shows the problem” and “the code contradicts the claim” can describe the same observation. The distinction matters because `Fixed` leads to closure, while `Not reproducible` has no defined action. Require historical evidence that the reported problem existed and was corrected for `Fixed`; define an action for `Not reproducible`, such as requesting reproduction details or an owner decision.
+
+4. **Minor — Duplicate closure has no corresponding command example. Lines 137 and 161–162.**  
+   The action table supports closing duplicates, but the apply examples show only `completed` and `not planned`. An agent following those examples could mark a duplicate as completed rather than recording its duplicate relationship. The installed CLI supports `gh issue close <number> --duplicate-of <canonical-number>`; show that command and tie it to the approved canonical issue.
+
+5. **Minor — The priority rubric has overlapping classifications. Lines 68–69.**  
+   Wrong tool data qualifies as high priority, while any defect with a workaround qualifies as medium. An incorrect response that a client can work around meets both definitions. State that high-priority conditions take precedence, or limit medium to defects that do not meet the high criteria.
+
+6. **Minor — The effort thresholds leave “a day” undefined. Lines 74–76.**  
+   Small and medium use hours, but large switches to “more than a day.” This could mean an eight-hour workday or 24 hours, leaving a nine-hour estimate ambiguous despite the exactly-one requirement. Define large as more than eight hours, or specify another explicit threshold.
+
+7. **Minor — The blanket network prohibition conflicts with the GitHub workflow. Line 120.**  
+   “Do not use … network access” prohibits the `gh` commands required throughout the skill if read literally. AGENTS.md distinguishes controlled tests from real Zammad access. Specify that verification must not contact real Zammad or other uncontrolled external services, while the prescribed GitHub reads are permitted.
+
+The remaining checks passed: **every label named in the skill exists**, the area definitions match the repository boundaries described in AGENTS.md, the shown `gh` syntax and duplicate-search qualifier are valid, and the Claude
+
+[... output truncated ...]
