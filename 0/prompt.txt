@@ -1,0 +1,5 @@
+the follow up question is excatly who or what labels issues because that could directly conflict with what we just created
+
+---
+
+i'm starting to think we should break out the label schema to docs/reference or similar and have the skill simply point there as the source to use. like just create our own json or yaml schema ref for the repo
