@@ -1,0 +1,1 @@
+i never expect to reach 200 issues. i think max ive had is like ~50. no bb global skill here this should be in repo skill at .agents/ and symlinked into .claude/.
