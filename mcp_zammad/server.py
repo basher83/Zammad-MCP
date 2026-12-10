@@ -3631,8 +3631,7 @@ class ZammadMCPServer:
             Errors (auth, network, HTTP 5xx, ...) are raised as
             ZammadAPIError so the MCP client sees a real tool error.
 
-            Note:
-                Requires knowledge_base.reader or knowledge_base.editor permission.
+            Requires knowledge_base.reader or knowledge_base.editor permission.
             """
             client = self.get_client()
             kbs = client.list_knowledge_bases()
