@@ -40,6 +40,16 @@ def test_repository_that_follows_the_rules_passes(repo: Path) -> None:
     assert "0.12.23" in result.stdout
 
 
+def test_uv_bump_only_updates_mise_pins(repo: Path) -> None:
+    """Accept a matching uv bump without changing the local venv hook."""
+    replace(repo, "mise.toml", 'uv = "0.12.23"', 'uv = "0.13.14"')
+    replace(repo, "mise.lock", 'version = "0.12.23"', 'version = "0.13.14"')
+    result = run_gate(repo)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "uv 0.13.14" in result.stdout
+
+
 def _add_python_version(repo: Path) -> None:
     """Commit a .python-version file to the fixture repository.
 
@@ -96,10 +106,15 @@ BREAKS: dict[str, tuple[Callable[[Path], None], str]] = {
     ),
     "floating tool version": (lambda r: replace(r, "mise.toml", '"0.5.4"', '"latest"'), "prek"),
     "version prefix": (lambda r: replace(r, "mise.toml", '"0.5.4"', '"0"'), "prek"),
-    "hook comment drift": (lambda r: replace(r, ".pre-commit-config.yaml", "# 0.12.23", "# 0.12.22"), "uv-pre-commit"),
-    "uv hook missing": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "astral-sh/uv-pre-commit", "astral-sh/other"),
+    "duplicate uv pin": (
+        lambda r: replace(
+            r, ".pre-commit-config.yaml", "repos:\n", "repos:\n  - repo: https://github.com/astral-sh/uv-pre-commit\n"
+        ),
         "uv-pre-commit",
+    ),
+    "uv hook bypasses mise": (
+        lambda r: replace(r, ".pre-commit-config.yaml", "mise exec -- uv sync", "uv sync"),
+        "mise-pinned uv",
     ),
     "uv pin missing": (lambda r: replace(r, "mise.toml", 'uv = "0.12.23"', ""), "uv pin"),
 }
