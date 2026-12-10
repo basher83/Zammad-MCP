@@ -11,13 +11,13 @@ on:
   workflow_dispatch:
 
 jobs:
-  security-scan:
+  bandit:
     runs-on: ubuntu-latest
     if: github.repository == 'basher83/Zammad-MCP'
     permissions:
       contents: read
       security-events: write
-      
+
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -53,40 +53,21 @@ jobs:
           sarif_file: bandit-sarif.json
           category: bandit
 
-      - name: Run pip-audit
-        run: |
-          echo "Running pip-audit dependency scan..."
-          # Will exit non-zero if vulnerabilities are found
-          uv run pip-audit --format json --output pip-audit-report.json || {
-            EXIT_CODE=$?
-            echo "⚠️  pip-audit found vulnerabilities (exit code: $EXIT_CODE)"
-            # Generate a summary of vulnerabilities
-            if [ -f pip-audit-report.json ]; then
-              VULN_COUNT=$(jq '[.dependencies[]?.vulns[]?] | length' pip-audit-report.json)
-              echo "Found $VULN_COUNT vulnerability(ies) in dependencies"
-              echo ""
-              jq -r '.dependencies[] | . as $dep | .vulns[]? | "Package: \($dep.name) \($dep.version)\nVulnerability: \(.id)\nDescription: \(.description)\nFix: \(if .fix_versions | length > 0 then "Upgrade to " + (.fix_versions | join(", ")) else "Check advisory" end)\n"' pip-audit-report.json
-            fi
-            exit $EXIT_CODE
-          }
-          echo "✅ No dependency vulnerabilities found"
-
       - name: Upload security reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: security-reports
+          name: bandit-reports
           path: |
             bandit-report.json
             bandit-sarif.json
-            pip-audit-report.json
 
       - name: Generate Security Summary
         if: always()
         run: |
           echo "## 🔒 Security Scan Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          
+
           # Check Bandit results
           if [ -f bandit-report.json ]; then
             HIGH_COUNT=$(jq '[.results[] | select(.issue_severity == "HIGH")] | length' bandit-report.json)
@@ -100,15 +81,58 @@ jobs:
             fi
             echo "" >> "$GITHUB_STEP_SUMMARY"
           fi
-          
-          echo "### Dependency Vulnerability Scans" >> "$GITHUB_STEP_SUMMARY"
-          
-          # Check pip-audit results
-          if [ -f pip-audit-report.json ]; then
-            AUDIT_VULNS=$(jq '[.dependencies[]?.vulns[]?] | length' pip-audit-report.json)
-            if [ "$AUDIT_VULNS" -gt 0 ]; then
-              echo "❌ **pip-audit**: Found $AUDIT_VULNS vulnerabilities" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "✅ **pip-audit**: No vulnerabilities" >> "$GITHUB_STEP_SUMMARY"
-            fi
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    if: github.repository == 'basher83/Zammad-MCP'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep this aligned with the supported versions in tests.yml.
+        python-version: ["3.11", "3.12", "3.13"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install uv from mise.toml
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        with:
+          version: "2026.10.7"
+          install_args: uv
+          env: false
+          export_path: false
+          add_shims_to_path: false
+
+      - name: Put the pinned uv on PATH
+        run: dirname "$(mise which uv)" >> "$GITHUB_PATH"
+
+      - name: Audit locked runtime and development installs
+        run: ./scripts/audit-dependencies.sh "$RUNNER_TEMP/dependency-audit"
+
+      - name: Upload dependency audit reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dependency-audit-python-${{ matrix.python-version }}
+          path: ${{ runner.temp }}/dependency-audit/*.json
+
+  security-scan:
+    # Preserve the check name required by the main branch ruleset.
+    needs: [bandit, dependency-audit]
+    if: always() && github.repository == 'basher83/Zammad-MCP'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require Bandit and every dependency audit to pass
+        env:
+          BANDIT_RESULT: ${{ needs.bandit.result }}
+          AUDIT_RESULT: ${{ needs.dependency-audit.result }}
+        run: |
+          if [ "$BANDIT_RESULT" != "success" ] || [ "$AUDIT_RESULT" != "success" ]; then
+            echo "Bandit: $BANDIT_RESULT; dependency audit: $AUDIT_RESULT" >&2
+            exit 1
           fi

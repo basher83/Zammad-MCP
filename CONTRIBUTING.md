@@ -145,7 +145,7 @@ The repository includes several GitHub Actions workflows that run automatically 
 - **Purpose**: Ensures code quality and functionality
 - **Jobs**:
   - `validate`: runs `./scripts/validate.sh release` (lint, full coverage suite, package build) on the Python version pinned in `mise.toml`
-  - `tests`: runs the full pytest suite with coverage on a Python 3.10, 3.11, 3.12, and 3.13 matrix. Each leg sets `UV_PYTHON` to its version and fails if it runs a different interpreter. It uploads coverage reports as artifacts and writes a coverage summary to the job summary
+  - `tests`: runs the full pytest suite with coverage on a Python 3.11, 3.12, and 3.13 matrix. Each leg sets `UV_PYTHON` to its version and fails if it runs a different interpreter. It uploads coverage reports as artifacts and writes a coverage summary to the job summary
   - `test-and-coverage`: aggregate required check that fails unless `validate` and every `tests` matrix job succeed
 - **Failure conditions**: Any gate in `validate` fails, tests fail, or coverage drops below the `fail_under` floor in `pyproject.toml`
 - **Codacy upload**: The `tests` job uploads `coverage.xml` to Codacy only when three conditions are true. The job runs on the Python 3.13 matrix leg, the run is not manual, and the `CODACY_PROJECT_TOKEN` secret is present. Forks and Dependabot PRs pass without the secret
@@ -155,8 +155,9 @@ The repository includes several GitHub Actions workflows that run automatically 
 - **Purpose**: Identifies security vulnerabilities in code and dependencies
 - **Tools included**:
   - **Bandit**: Static security analysis for Python code (HIGH/CRITICAL only)
-  - **pip-audit**: Dependency vulnerability scanning
-- **Reports**: Uploads security reports as artifacts and to GitHub Security tab
+  - **pip-audit**: Checks isolated, locked runtime and development installs on Python 3.11, 3.12, and 3.13. Run `UV_PYTHON=3.11 ./scripts/audit-dependencies.sh <report-dir>` to check locally.
+- **Required check**: `security-scan` fails unless Bandit and every dependency audit pass
+- **Reports**: Separate dependency reports are uploaded per interpreter, and Bandit SARIF is also sent to GitHub Security
 - **Configuration**: No additional secrets required
 - **Fork Compatibility**: The job runs only in `basher83/Zammad-MCP`. Forks skip it through a repository guard
 
@@ -190,7 +191,7 @@ No workflow requires a repository secret. To enable Codacy coverage reporting:
 
 ### Python Version and Type Annotations
 
-- Use Python 3.10+ syntax
+- Use Python 3.11+ syntax
 - Modern type annotations:
 
   ```python
