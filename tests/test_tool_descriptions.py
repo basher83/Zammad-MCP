@@ -95,6 +95,17 @@ async def test_descriptions_do_not_promise_fields_the_output_drops(
     assert missing == []
 
 
+@pytest.mark.asyncio
+async def test_knowledge_base_descriptions_keep_permission_and_discovery_guidance(server: ZammadMCPServer) -> None:
+    tools = await _tools(server)
+    names = ("zammad_list_knowledge_bases", "zammad_get_knowledge_base", "zammad_get_kb_category")
+    for name in names:
+        description = tools[name].description or ""
+        assert "knowledge_base.reader or knowledge_base.editor" in description, name
+    guidance = (tools["zammad_get_knowledge_base"].description or "").replace("`", "")
+    assert "zammad_list_knowledge_bases to discover available KB IDs" in guidance
+
+
 MAX_DESCRIPTION_CHARS = 600
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 TOOL_NAME = re.compile(r"\bzammad_[a-z_]+\b")

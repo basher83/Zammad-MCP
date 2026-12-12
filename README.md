@@ -74,6 +74,8 @@ Pre-configured prompts:
 
 ## Installation
 
+The Python package supports Python 3.11–3.13. The Docker image includes its own Python runtime.
+
 ### Option 1: Run Directly with uvx (Recommended)
 
 Run without installation:

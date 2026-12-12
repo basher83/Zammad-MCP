@@ -7,7 +7,7 @@ name = "mcp-zammad"
 version = "1.2.0"
 description = "Model Context Protocol server for Zammad ticket system integration (unofficial)"
 readme = "README.md"
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.11,<3.14"
 license = { text = "AGPL-3.0-or-later" }
 authors = [{ name = "basher83", email = "crashoverride6545@gmail.com" }]
 keywords = ["mcp", "zammad", "tickets", "support", "api"]
@@ -16,15 +16,14 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
 ]
 
 dependencies = [
-    "fastmcp>=3.0.0,<4",
-    "mcp>=1.28.1,<2",
+    "fastmcp>=4.2.8,<5",
+    "mcp>=2.3,<3",
     "zammad-py>=3.2.0",
     "pydantic>=2.11.7",
     "python-dotenv>=1.2.2",
@@ -46,6 +45,7 @@ packages = ["mcp_zammad"]
 
 [tool.ruff]
 line-length = 120
+# Keep the current lint modernization target until the separate Ruff update.
 target-version = "py310"
 
 [tool.ruff.lint]
@@ -87,7 +87,7 @@ ignore = ["E501", "PLR0913", "TRY003", "EM101", "EM102", "ISC001"]
 ] # Allow magic numbers, asserts, and unused args in tests
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
@@ -103,7 +103,8 @@ dev = [
     "pytest>=9.0.3",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.15.10",
+    # Keep the current lint policy until Ruff 0.16+ is adopted separately.
+    "ruff>=0.15.10,<0.16",
     "mypy>=1.20.1",
     "pip-audit>=2.6.0",
     "bandit[sarif]>=1.9.4",
@@ -144,8 +145,8 @@ directory = "htmlcov"
 [tool.uv]
 # Enforce security floors without replacing upstream dependency constraints.
 constraint-dependencies = [
-    "mcp>=1.28.1,<2",
-    "fastmcp>=3.0.0,<4",
+    "mcp>=2.3,<3",
+    "fastmcp>=4.2.8,<5",
     "anyio>=4.14.2",
     "click>=8.3.3",
     "setuptools>=83.0.0",
