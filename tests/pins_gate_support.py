@@ -25,8 +25,14 @@ version = "0.5.4"
 """
 
 PRE_COMMIT = """repos:
-  - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: "a1785f8e81fe9936d828bef574e6db07e8c8c374"  # 0.12.23
+  - repo: local
+    hooks:
+      - id: uv-sync
+        entry: mise exec -- uv sync --no-active --locked
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [post-checkout, post-merge, post-rewrite]
 """
 
 WORKFLOW = """jobs:

@@ -117,20 +117,17 @@ check_lockfile() {
   done < <(tool_entries)
 }
 
-# Fail when the uv-pre-commit hook is missing or its version comment differs from mise.toml.
-check_hook_pin() {
-  local uv="$1" pin
-  if ! grep -q 'astral-sh/uv-pre-commit' .pre-commit-config.yaml; then
-    fail "the uv-pre-commit hook is missing from .pre-commit-config.yaml." \
-      "Its uv-sync hook keeps .venv in step with uv.lock, and its version comment is the only copy of the uv pin outside mise.toml." \
-      "Restore the astral-sh/uv-pre-commit entry with a rev and a '# <uv version>' comment that matches mise.toml."
-    return
+# Keep environment sync on the mise toolchain without a second uv pin.
+check_uv_sync_hook() {
+  if grep -q 'astral-sh/uv-pre-commit' .pre-commit-config.yaml; then
+    fail "the remote uv-pre-commit hook adds a second uv pin." \
+      "A separate uv version can drift from mise.toml and stall automated updates (#402)." \
+      "Remove the remote hook and keep the local mise-backed uv-sync hook."
   fi
-  pin="$(grep -A2 'astral-sh/uv-pre-commit' .pre-commit-config.yaml | sed -n 's/.*# \([0-9.]*\)$/\1/p')"
-  [ "$uv" = "$pin" ] && return 0
-  fail "the uv-pre-commit hook comment says '$pin', but mise.toml pins uv '$uv'." \
-    "The hook is the only copy of the uv pin outside mise.toml, and the comment is the version this gate can read." \
-    "Update the hook rev and its version comment together with uv in mise.toml. Renovate groups these updates."
+  grep -qE '^[[:space:]]*entry: mise exec -- uv sync --no-active --locked$' .pre-commit-config.yaml && return 0
+  fail "the local uv-sync hook must use the mise-pinned uv." \
+    "Checkout, merge, and rebase need to keep .venv in step with uv.lock using the same uv as CI." \
+    "Keep 'entry: mise exec -- uv sync --no-active --locked' in the local uv-sync hook."
 }
 
 # Run every check, then print the shared reminder and exit 1 on any failure.
@@ -141,9 +138,8 @@ main() {
     fail "cannot read the python and uv pin from mise.toml [tools]." \
       "mise.toml is the only source of tool versions; every other check compares against it." \
       "Keep exact 'python = \"X.Y.Z\"' and 'uv = \"X.Y.Z\"' lines in [tools]."
-  else
-    check_hook_pin "$uv"
   fi
+  check_uv_sync_hook
   check_lockfile
   check_python_version_file
   check_workflows
