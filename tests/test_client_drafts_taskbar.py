@@ -3,6 +3,7 @@
 No test reaches a real Zammad: the ``draft_transport`` double is the session under the client.
 """
 
+from collections.abc import Callable
 from unittest.mock import Mock
 
 import pytest
@@ -21,7 +22,10 @@ def test_list_taskbar(draft_zammad: ZammadClient, draft_transport: Mock) -> None
 
 def test_list_taskbar_unexpected_shape(draft_zammad: ZammadClient, draft_transport: Mock) -> None:
     draft_transport.request.return_value = response({"oops": 1})
-    assert draft_zammad.list_taskbar() == []
+    with pytest.raises(ZammadAPIError) as exc:
+        draft_zammad.list_taskbar()
+    assert exc.value.status_code == 200
+    assert "dict" in str(exc.value.body)
 
 
 def test_list_taskbar_404(draft_zammad: ZammadClient, draft_transport: Mock) -> None:
@@ -66,6 +70,50 @@ def test_empty_and_malformed_success_bodies(draft_zammad: ZammadClient, draft_tr
     draft_transport.request.return_value = bad
     with pytest.raises(ZammadAPIError):
         draft_zammad.list_taskbar()
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda client: client.get_ticket_shared_draft(12),
+        lambda client: client.save_ticket_shared_draft(12, {}, {}),
+        lambda client: client.delete_ticket_shared_draft(12),
+        ZammadClient.list_new_ticket_drafts,
+        lambda client: client.get_new_ticket_draft(5),
+        lambda client: client.create_new_ticket_draft("n", 2, {}),
+        lambda client: client.update_new_ticket_draft(5, "n", 2, {}),
+        lambda client: client.delete_new_ticket_draft(5),
+        lambda client: client.create_taskbar({}),
+        lambda client: client.update_taskbar(3, {}),
+    ],
+)
+def test_object_endpoints_reject_a_list_body(
+    draft_zammad: ZammadClient, draft_transport: Mock, call: Callable[[ZammadClient], object]
+) -> None:
+    draft_transport.request.return_value = response([{"shared_draft_id": 1}])
+    with pytest.raises(ZammadAPIError) as exc:
+        call(draft_zammad)
+    assert exc.value.status_code == 200
+    assert "list" in str(exc.value.body)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda client: client.save_ticket_shared_draft(12, {}, {}),
+        lambda client: client.get_new_ticket_draft(5),
+        lambda client: client.create_new_ticket_draft("n", 2, {}),
+        lambda client: client.update_new_ticket_draft(5, "n", 2, {}),
+    ],
+)
+@pytest.mark.parametrize("answer", [response({"assets": {}}), response(None, status=204, content=b"")])
+def test_an_answer_that_names_no_draft_is_an_error(
+    draft_zammad: ZammadClient, draft_transport: Mock, call: Callable[[ZammadClient], object], answer: Mock
+) -> None:
+    draft_transport.request.return_value = answer
+    with pytest.raises(ZammadAPIError) as exc:
+        call(draft_zammad)
+    assert "shared_draft_id" in str(exc.value.body)
 
 
 def test_models_reject_bad_input() -> None:

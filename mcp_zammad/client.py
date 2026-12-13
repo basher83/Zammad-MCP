@@ -983,23 +983,31 @@ class ZammadClient:
     # tickets_shared_draft_starts and taskbar controllers).
     # ------------------------------------------------------------------
 
-    def _draft_request(self, method: str, path: str, **kwargs: Any) -> Any:
-        """Send one draft request on the session and return its parsed body.
+    def _draft_request(self, method: str, path: str, require: str | None = None, **kwargs: Any) -> dict[str, Any]:
+        """Send one draft request on the session and return the JSON object of its answer.
 
         Args:
             method: HTTP method, for example "GET".
-            path: Path below the API URL, for example "taskbar".
+            path: Path below the API URL, for example "tickets/shared_drafts".
+            require: Optional. Key that the answer must hold with a value that is not null.
             **kwargs: Extra arguments for the session request, for example ``json``.
 
         Returns:
-            The decoded object or list, or None when the body is empty.
+            The decoded object; an empty dict when the body is empty.
 
         Raises:
-            ZammadAPIError: Non-2xx status, a body that is not JSON, or JSON that is neither an object nor a list.
+            ZammadAPIError: Non-2xx status, a body that is not a JSON object, or an answer without ``require``.
         """
         url = f"{self.url}/{path}"
         response = self.api.session.request(method, url, timeout=REQUEST_TIMEOUT_SECONDS, **kwargs)
-        return _api_body(response, url)
+        payload = _api_body(response, url)
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise ZammadAPIError(response.status_code, url, f"Unexpected response shape: {type(payload).__name__}")
+        if require and payload.get(require) is None:
+            raise ZammadAPIError(response.status_code, url, f"The answer has no {require}")
+        return payload
 
     @staticmethod
     def _draft_asset(payload: dict[str, Any], model: str, draft_id: Any) -> dict[str, Any]:
@@ -1028,9 +1036,9 @@ class ZammadClient:
             ``shared_draft_id``, ``new_article`` and ``ticket_attributes``; None when the ticket has no draft.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
-        payload = self._draft_request("GET", f"tickets/{int(ticket_id)}/shared_draft") or {}
+        payload = self._draft_request("GET", f"tickets/{int(ticket_id)}/shared_draft")
         draft_id = payload.get("shared_draft_id")
         if draft_id is None:
             return None
@@ -1055,11 +1063,12 @@ class ZammadClient:
             ``{"shared_draft_id": ...}`` of the stored draft.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
         body = {"new_article": new_article, "ticket_attributes": ticket_attributes}
-        payload = self._draft_request("PUT", f"tickets/{int(ticket_id)}/shared_draft", json=body) or {}
-        return {"shared_draft_id": payload.get("shared_draft_id")}
+        path = f"tickets/{int(ticket_id)}/shared_draft"
+        payload = self._draft_request("PUT", path, require="shared_draft_id", json=body)
+        return {"shared_draft_id": payload["shared_draft_id"]}
 
     def delete_ticket_shared_draft(self, ticket_id: int) -> dict[str, Any]:
         """Delete the shared draft of a ticket.
@@ -1071,9 +1080,9 @@ class ZammadClient:
             ``{"shared_draft_id": ...}`` of the deleted draft.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
-        payload = self._draft_request("DELETE", f"tickets/{int(ticket_id)}/shared_draft") or {}
+        payload = self._draft_request("DELETE", f"tickets/{int(ticket_id)}/shared_draft")
         return {"shared_draft_id": payload.get("shared_draft_id")}
 
     # (b) Shared drafts on the new-ticket screen
@@ -1085,9 +1094,9 @@ class ZammadClient:
             One ``id``, ``name`` and ``group_id`` per draft; an empty list when there is none.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
-        payload = self._draft_request("GET", "tickets/shared_drafts") or {}
+        payload = self._draft_request("GET", "tickets/shared_drafts")
         drafts = []
         for draft_id in payload.get("shared_draft_ids") or []:
             record = self._draft_asset(payload, "TicketSharedDraftStart", draft_id)
@@ -1104,12 +1113,12 @@ class ZammadClient:
             ``id``, ``name``, ``group_id`` and ``content`` (the form fields).
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
-        payload = self._draft_request("GET", f"tickets/shared_drafts/{int(draft_id)}") or {}
+        payload = self._draft_request("GET", f"tickets/shared_drafts/{int(draft_id)}", require="shared_draft_id")
         record = self._draft_asset(payload, "TicketSharedDraftStart", draft_id)
         return {
-            "id": payload.get("shared_draft_id"),
+            "id": payload["shared_draft_id"],
             "name": record.get("name"),
             "group_id": record.get("group_id"),
             "content": payload.get("shared_draft_content") or {},
@@ -1127,11 +1136,11 @@ class ZammadClient:
             ``{"shared_draft_id": ...}`` of the new draft.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
         body = {"name": name, "group_id": group_id, "content": content}
-        payload = self._draft_request("POST", "tickets/shared_drafts", json=body) or {}
-        return {"shared_draft_id": payload.get("shared_draft_id")}
+        payload = self._draft_request("POST", "tickets/shared_drafts", require="shared_draft_id", json=body)
+        return {"shared_draft_id": payload["shared_draft_id"]}
 
     def update_new_ticket_draft(
         self, draft_id: int, name: str, group_id: int, content: dict[str, Any]
@@ -1148,11 +1157,12 @@ class ZammadClient:
             ``{"shared_draft_id": ...}`` of the draft.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
         body = {"name": name, "group_id": group_id, "content": content}
-        payload = self._draft_request("PUT", f"tickets/shared_drafts/{int(draft_id)}", json=body) or {}
-        return {"shared_draft_id": payload.get("shared_draft_id")}
+        path = f"tickets/shared_drafts/{int(draft_id)}"
+        payload = self._draft_request("PUT", path, require="shared_draft_id", json=body)
+        return {"shared_draft_id": payload["shared_draft_id"]}
 
     def delete_new_ticket_draft(self, draft_id: int) -> dict[str, Any]:
         """Delete a new-ticket shared draft.
@@ -1164,9 +1174,9 @@ class ZammadClient:
             ``{"shared_draft_id": ...}`` of the deleted draft.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
-        payload = self._draft_request("DELETE", f"tickets/shared_drafts/{int(draft_id)}") or {}
+        payload = self._draft_request("DELETE", f"tickets/shared_drafts/{int(draft_id)}")
         return {"shared_draft_id": payload.get("shared_draft_id")}
 
     # (c) Taskbar (the per-user reply-in-progress draft)
@@ -1175,13 +1185,18 @@ class ZammadClient:
         """List the taskbar entries of the token's user.
 
         Returns:
-            The entries; an empty list when the body is empty or not a list.
+            The entries; an empty list when the user has none.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed, or the body is not a JSON list.
         """
-        payload = self._draft_request("GET", "taskbar")
-        return list(payload) if isinstance(payload, list) else []
+        url = f"{self.url}/taskbar"
+        response = self.api.session.request("GET", url, timeout=REQUEST_TIMEOUT_SECONDS)
+        payload = _api_body(response, url)
+        if not isinstance(payload, list):
+            shape = f"Unexpected taskbar response shape: {type(payload).__name__}"
+            raise ZammadAPIError(response.status_code, url, shape)
+        return payload
 
     def create_taskbar(self, entry: dict[str, Any]) -> dict[str, Any]:
         """Create a taskbar entry.
@@ -1193,9 +1208,9 @@ class ZammadClient:
             The stored entry; an empty dict when the body is empty.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
-        return dict(self._draft_request("POST", "taskbar", json=entry) or {})
+        return self._draft_request("POST", "taskbar", json=entry)
 
     def update_taskbar(self, taskbar_id: int, entry: dict[str, Any]) -> dict[str, Any]:
         """Update a taskbar entry.
@@ -1208,6 +1223,6 @@ class ZammadClient:
             The stored entry; an empty dict when the body is empty.
 
         Raises:
-            ZammadAPIError: The request failed or the body is not JSON.
+            ZammadAPIError: The request failed or the answer has an unexpected shape.
         """
-        return dict(self._draft_request("PUT", f"taskbar/{int(taskbar_id)}", json=entry) or {})
+        return self._draft_request("PUT", f"taskbar/{int(taskbar_id)}", json=entry)
