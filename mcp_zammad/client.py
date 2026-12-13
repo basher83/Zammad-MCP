@@ -53,6 +53,8 @@ class ZammadAPIError(Exception):
 # stalled Zammad server cannot hang a tool call indefinitely.
 REQUEST_TIMEOUT_SECONDS = 30.0
 
+GROUPS_PAGE_SIZE = 100
+
 
 class ZammadClient:
     """Wrapper around zammad_py ZammadAPI with additional functionality."""
@@ -538,9 +540,21 @@ class ZammadClient:
         return list(result)
 
     def get_groups(self) -> list[dict[str, Any]]:
-        """Get all groups."""
-        result = self.api.group.all()
-        return list(result)
+        """Get every group, walking all pages.
+
+        zammad_py returns 10 items per page by default, so one request misses the rest.
+
+        Returns:
+            Every group the token may read; an empty list when there is none.
+        """
+        groups: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            batch = list(self.api.group.all(filters={"page": page, "per_page": GROUPS_PAGE_SIZE}))
+            groups.extend(batch)
+            if len(batch) < GROUPS_PAGE_SIZE:
+                return groups
+            page += 1
 
     def get_ticket_states(self) -> list[dict[str, Any]]:
         """Get all ticket states."""
