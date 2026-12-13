@@ -7,7 +7,8 @@ import logging
 import os
 import re
 import time
-from collections.abc import AsyncIterator, Iterator
+import uuid
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -19,13 +20,21 @@ import requests  # type: ignore[import-untyped]
 from dotenv import load_dotenv
 from fastmcp import FastMCP
 from mcp.types import ToolAnnotations
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .audit import AuditConfig, AuditLogger, error_details
 from .audit_middleware import AuditMiddleware
 from .client import ZammadClient
+from .draft_params import (
+    DraftTicketIdParams,
+    NewTicketDraftIdParams,
+    NewTicketDraftListParams,
+    NewTicketDraftWriteParams,
+    ReplyInProgressSaveParams,
+    TicketSharedDraftWriteParams,
+)
 from .events import EventStore, ListEventsParams, ListEventsResult
 from .logging_config import configure_logging
 from .models import (
@@ -59,6 +68,7 @@ from .models import (
     StateBrief,
     TagOperationParams,
     TagOperationResult,
+    TaskbarEntry,
     Ticket,
     TicketCreate,
     TicketExportParams,
@@ -1451,6 +1461,283 @@ def _format_queue_state(state: str, state_tickets: list[dict[str, Any]]) -> list
     return lines
 
 
+def _draft_body_html(body: str, content_type: str) -> str:
+    """Return the body as the HTML that the Zammad editor stores.
+
+    Args:
+        body: Draft text of the caller.
+        content_type: "text/html" keeps the body; "text/plain" escapes it and turns line breaks into ``<br>``.
+
+    Returns:
+        The HTML body.
+    """
+    if content_type == "text/html":
+        return body
+    return html.escape(body).replace("\r\n", "\n").replace("\n", "<br>")
+
+
+def _given_fields(params: BaseModel, names: tuple[str, ...]) -> dict[str, Any]:
+    """Return the named fields that the caller set; fields left out (None) are not in the result.
+
+    Args:
+        params: Validated tool parameters.
+        names: Field names to read.
+
+    Returns:
+        The set fields by name.
+    """
+    return {name: getattr(params, name) for name in names if getattr(params, name) is not None}
+
+
+def _shared_draft_article(params: TicketSharedDraftWriteParams, form_id: str) -> dict[str, Any]:
+    """Return the article form of a ticket shared draft.
+
+    The Zammad editor stores a form id with every article form, so the form gets one too.
+
+    Args:
+        params: Parameters of the save tool.
+        form_id: Form id of the article form.
+
+    Returns:
+        The ``new_article`` of the draft; to, cc and subject only when the caller set them.
+    """
+    return {
+        "body": _draft_body_html(params.body, params.content_type),
+        "type": params.type,
+        "internal": params.internal,
+        "in_reply_to": "",
+        "subtype": "",
+        "content_type": "text/html",
+        "form_id": form_id,
+        **_given_fields(params, ("to", "cc", "subject")),
+    }
+
+
+_CUSTOMER_LOOKUP_PER_PAGE = 50
+
+
+def _resolve_group_id(group: str, load_groups: Callable[[], list[Group]]) -> int:
+    """Turn a group name or numeric ID into a group ID.
+
+    The group list is loaded only for a name, so a numeric ID makes no API call.
+
+    Args:
+        group: Group name (case ignored) or numeric ID.
+        load_groups: Returns the groups to search.
+
+    Returns:
+        The group ID.
+
+    Raises:
+        ValueError: No group has that name.
+    """
+    if group.isdigit():
+        return int(group)
+    for entry in load_groups():
+        if entry.name.lower() == group.lower():
+            return entry.id
+    msg = f"Group '{group}' not found. Use zammad_list_groups to see the names."
+    raise ValueError(msg)
+
+
+def _quote_search_phrase(value: str) -> str:
+    """Quote a value as one literal Zammad search phrase, so ``+``, ``.`` and ``@`` are not operators.
+
+    Args:
+        value: Text to search for.
+
+    Returns:
+        The value in double quotes, with backslashes and quotes escaped.
+    """
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _resolve_customer(client: ZammadClient, customer: str) -> tuple[int, str]:
+    """Turn a customer email or numeric ID into ``(user id, email)``.
+
+    Args:
+        client: Zammad client.
+        customer: Customer email (case ignored) or numeric user ID.
+
+    Returns:
+        The user ID and the email Zammad stores.
+
+    Raises:
+        ValueError: No user has that email (the message names it).
+    """
+    if customer.isdigit():
+        user = client.get_user(int(customer))
+        return int(customer), str(user.get("email") or "")
+    wanted = customer.lower()
+    query = f"email:{_quote_search_phrase(customer)}"
+    for user in client.search_users(query, per_page=_CUSTOMER_LOOKUP_PER_PAGE):
+        if str(user.get("email", "")).lower() == wanted:
+            return int(user["id"]), str(user["email"])
+    msg = f"Customer '{customer}' not found. Use zammad_search_users to check."
+    raise ValueError(msg)
+
+
+def _new_ticket_draft_content(client: ZammadClient, params: NewTicketDraftWriteParams) -> dict[str, Any]:
+    """Return the form fields of a new-ticket shared draft.
+
+    Args:
+        client: Zammad client, used to look up the customer.
+        params: Parameters of the save tool.
+
+    Returns:
+        The draft content; fields the caller left out are not in it.
+
+    Raises:
+        ValueError: The customer is not found.
+    """
+    content: dict[str, Any] = {"formSenderType": params.article_type}
+    if params.customer:
+        customer_id, email = _resolve_customer(client, params.customer)
+        content["customer_id"] = customer_id
+        content["customer_id_completion"] = email
+    content.update(_given_fields(params, ("title", "to", "cc", "subject")))
+    if params.body is not None:
+        content["body"] = _draft_body_html(params.body, params.content_type)
+    return content
+
+
+def _reply_taskbar_key(ticket_id: int) -> str:
+    """Return the taskbar key that the desktop uses for an open ticket.
+
+    Args:
+        ticket_id: Internal ticket ID.
+
+    Returns:
+        The key ``Ticket-<ticket id>``.
+    """
+    return f"Ticket-{ticket_id}"
+
+
+def _find_reply_taskbar(client: ZammadClient, ticket_id: int) -> dict[str, Any] | None:
+    """Return the current user's desktop taskbar entry for the ticket.
+
+    Args:
+        client: Zammad client.
+        ticket_id: Internal ticket ID.
+
+    Returns:
+        The entry; None when the ticket is not open on the desktop.
+    """
+    key = _reply_taskbar_key(ticket_id)
+    return next(
+        (entry for entry in client.list_taskbar() if entry.get("key") == key and entry.get("app") == "desktop"),
+        None,
+    )
+
+
+def _reply_article(entry: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the article state of a reply taskbar entry.
+
+    Args:
+        entry: Taskbar entry of the ticket; None when the ticket is not open.
+
+    Returns:
+        The fields of the reply box; an empty dict when the entry holds none.
+    """
+    article: dict[str, Any] = ((entry or {}).get("state") or {}).get("article") or {}
+    return article
+
+
+def _latest_customer_email(articles: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Return the newest article that a customer sent by email.
+
+    Args:
+        articles: Articles of the ticket.
+
+    Returns:
+        The article with the highest ID; None when the ticket has no customer email.
+    """
+    emails = [a for a in articles if a.get("sender") == "Customer" and a.get("type") == "email"]
+    return max(emails, key=lambda a: int(a.get("id") or 0), default=None)
+
+
+def _email_article_by_id(articles: list[dict[str, Any]], article_id: int, ticket_id: int) -> dict[str, Any]:
+    """Return the email article with ``article_id`` on the ticket.
+
+    Args:
+        articles: Articles of the ticket.
+        article_id: ID of the wanted article.
+        ticket_id: Internal ticket ID, used in the error message.
+
+    Returns:
+        The article.
+
+    Raises:
+        ValueError: The ticket has no email article with that ID.
+    """
+    found = next((a for a in articles if a.get("id") == article_id and a.get("type") == "email"), None)
+    if found is None:
+        msg = f"Article {article_id} is not an email article of ticket {ticket_id}."
+        raise ValueError(msg)
+    return found
+
+
+def _reply_recipient(article: dict[str, Any]) -> str:
+    """Return whom a reply to ``article`` goes to, as the desktop Reply button chooses.
+
+    A customer email is answered to its Reply-To or From; an email an agent sent goes to its
+    recipients again, not back to the system address it came from.
+
+    Args:
+        article: The answered email article.
+
+    Returns:
+        The recipient; an empty string when the article names none.
+    """
+    if article.get("sender") == "Customer":
+        return str(article.get("reply_to") or article.get("from") or "")
+    return str(article.get("to") or "")
+
+
+def _reply_fields(article: dict[str, Any], ticket: dict[str, Any]) -> dict[str, Any]:
+    """Fill the reply box from an article the way the desktop Reply button does.
+
+    Args:
+        article: The answered email article.
+        ticket: The ticket; its title is the subject when the article has none.
+
+    Returns:
+        to, cc, subject, in_reply_to, subtype, type and internal of the reply box.
+    """
+    return {
+        "to": _reply_recipient(article),
+        "cc": article.get("cc") or "",
+        "subject": article.get("subject") or ticket.get("title") or "",
+        "in_reply_to": article.get("message_id") or "",
+        "subtype": "reply",
+        "type": "email",
+        "internal": False,
+    }
+
+
+def _reply_defaults(client: ZammadClient, ticket_id: int, article_id: int | None) -> dict[str, Any]:
+    """Return the reply-box fields that answer an article of the ticket.
+
+    Args:
+        client: Zammad client.
+        ticket_id: Internal ticket ID.
+        article_id: Email article to answer; None answers the latest customer email.
+
+    Returns:
+        The reply-box fields; an empty dict when there is no article to answer.
+
+    Raises:
+        ValueError: ``article_id`` is not an email article of the ticket.
+    """
+    ticket = client.get_ticket(ticket_id, article_limit=-1)
+    articles = ticket.get("articles") or []
+    if article_id is not None:
+        return _reply_fields(_email_article_by_id(articles, article_id, ticket_id), ticket)
+    latest = _latest_customer_email(articles)
+    return {} if latest is None else _reply_fields(latest, ticket)
+
+
 class ZammadMCPServer:
     """Zammad MCP Server with proper client lifecycle management."""
 
@@ -1559,6 +1846,227 @@ class ZammadMCPServer:
         self._setup_system_tools()
         self._setup_kb_tools()
         self._setup_event_tools()
+        self._setup_draft_tools()
+
+    def _setup_draft_tools(self) -> None:
+        """Register the draft-only tools.
+
+        No tool here creates an article, sends mail or submits a draft.
+        """
+        self._setup_ticket_shared_draft_tools()
+        self._setup_new_ticket_draft_tools()
+        self._setup_reply_in_progress_tools()
+
+    def _setup_ticket_shared_draft_tools(self) -> None:
+        """Register the tools for the shared draft of an existing ticket."""
+
+        @self.mcp.tool(annotations=_read_only_annotations("Get Ticket Shared Draft"))
+        @flat_params(DraftTicketIdParams)
+        def zammad_get_ticket_shared_draft(params: DraftTicketIdParams) -> dict[str, Any]:
+            """Read the shared draft of an existing ticket. Never sends anything.
+
+            Shared drafts are for explicit requests only; a reply draft lives in the reply in
+            progress (zammad_get_reply_in_progress).
+
+            Args:
+                params (DraftTicketIdParams): ticket_id (int): internal ticket ID.
+
+            Returns:
+                dict: {"exists": false} or {"exists": true, "shared_draft_id", "new_article", "ticket_attributes"}.
+            """
+            draft = self.get_client().get_ticket_shared_draft(params.ticket_id)
+            return {"exists": False} if draft is None else {"exists": True, **draft}
+
+        @self.mcp.tool(annotations=_destructive_write_annotations("Save Ticket Shared Draft"))
+        @flat_params(TicketSharedDraftWriteParams)
+        def zammad_save_ticket_shared_draft(params: TicketSharedDraftWriteParams) -> dict[str, Any]:
+            """Save the shared draft of an existing ticket. It replaces the whole draft already there.
+
+            Use this only when the user explicitly asks for a shared draft on an existing ticket.
+            Otherwise use zammad_save_reply_in_progress, the default for drafting a reply.
+
+            Draft only: this tool never sends the reply, never creates an article and never submits
+            the draft. A person opens the draft in Zammad and sends it. Fields left out are cleared.
+
+            Args:
+                params (TicketSharedDraftWriteParams): ticket_id, body, content_type (text/html or
+                    text/plain; plain text is escaped), type (email or note), internal, to, cc,
+                    subject.
+
+            Returns:
+                dict: {"shared_draft_id": int}.
+            """
+            new_article = _shared_draft_article(params, str(uuid.uuid4()))
+            result = self.get_client().save_ticket_shared_draft(params.ticket_id, new_article, {})
+            return {"shared_draft_id": result.get("shared_draft_id")}
+
+        @self.mcp.tool(annotations=_destructive_write_annotations("Delete Ticket Shared Draft"))
+        @flat_params(DraftTicketIdParams)
+        def zammad_delete_ticket_shared_draft(params: DraftTicketIdParams) -> dict[str, Any]:
+            """Delete the shared draft of an existing ticket. The ticket and its articles stay untouched.
+
+            Args:
+                params (DraftTicketIdParams): ticket_id (int): internal ticket ID.
+
+            Returns:
+                dict: {"shared_draft_id": int | None}.
+            """
+            return self.get_client().delete_ticket_shared_draft(params.ticket_id)
+
+    def _setup_new_ticket_draft_tools(self) -> None:
+        """Register the tools for the shared drafts of the new-ticket screen."""
+
+        @self.mcp.tool(annotations=_read_only_annotations("List New Ticket Drafts"))
+        @flat_params(NewTicketDraftListParams)
+        def zammad_list_new_ticket_drafts(params: NewTicketDraftListParams) -> list[dict[str, Any]]:
+            """List the shared drafts of the new-ticket screen (id, name, group_id; no content).
+
+            Use zammad_get_new_ticket_draft to read the content of one draft.
+
+            Args:
+                params (NewTicketDraftListParams): group (str | None): group name or ID filter.
+
+            Returns:
+                list[dict]: One entry per draft.
+            """
+            drafts = self.get_client().list_new_ticket_drafts()
+            if params.group:
+                group_id = _resolve_group_id(params.group, self._get_cached_groups)
+                drafts = [d for d in drafts if d.get("group_id") == group_id]
+            return drafts
+
+        @self.mcp.tool(annotations=_read_only_annotations("Get New Ticket Draft"))
+        @flat_params(NewTicketDraftIdParams)
+        def zammad_get_new_ticket_draft(params: NewTicketDraftIdParams) -> dict[str, Any]:
+            """Read one new-ticket shared draft with its content.
+
+            Use zammad_list_new_ticket_drafts to find the draft_id.
+
+            Args:
+                params (NewTicketDraftIdParams): draft_id (int): shared draft ID.
+
+            Returns:
+                dict: id, name, group_id and content (the form fields).
+            """
+            return self.get_client().get_new_ticket_draft(params.draft_id)
+
+        @self.mcp.tool(annotations=_destructive_write_annotations("Save New Ticket Draft"))
+        @flat_params(NewTicketDraftWriteParams)
+        def zammad_save_new_ticket_draft(params: NewTicketDraftWriteParams) -> dict[str, Any]:
+            """Save a draft for a new outgoing email (a new ticket) on the new-ticket screen, or update one with draft_id.
+
+            Draft only: this tool never creates a ticket, never sends mail and never submits the
+            draft. With draft_id it replaces the draft's name, group and content; without it a new draft is created.
+
+            Args:
+                params (NewTicketDraftWriteParams): name, group (name or ID), title, customer (email
+                    or ID), to, cc, subject, body, content_type (plain text is escaped),
+                    article_type (email-out, phone-in or note), draft_id (update instead of create).
+
+            Returns:
+                dict: {"shared_draft_id": int}.
+            """
+            client = self.get_client()
+            group_id = _resolve_group_id(params.group, self._get_cached_groups)
+            content = _new_ticket_draft_content(client, params)
+            if params.draft_id is None:
+                result = client.create_new_ticket_draft(params.name, group_id, content)
+            else:
+                result = client.update_new_ticket_draft(params.draft_id, params.name, group_id, content)
+            return {"shared_draft_id": result.get("shared_draft_id")}
+
+        @self.mcp.tool(annotations=_destructive_write_annotations("Delete New Ticket Draft"))
+        @flat_params(NewTicketDraftIdParams)
+        def zammad_delete_new_ticket_draft(params: NewTicketDraftIdParams) -> dict[str, Any]:
+            """Delete one new-ticket shared draft. No ticket is touched.
+
+            Args:
+                params (NewTicketDraftIdParams): draft_id (int): shared draft ID.
+
+            Returns:
+                dict: {"shared_draft_id": int | None}.
+            """
+            return self.get_client().delete_new_ticket_draft(params.draft_id)
+
+    def _setup_reply_in_progress_tools(self) -> None:
+        """Register the tools for the reply in progress, the desktop taskbar draft of the current user."""
+
+        @self.mcp.tool(annotations=_read_only_annotations("Get Reply In Progress"))
+        @flat_params(DraftTicketIdParams)
+        def zammad_get_reply_in_progress(params: DraftTicketIdParams) -> dict[str, Any]:
+            """Read the current user's reply in progress for a ticket (the desktop taskbar draft).
+
+            This is where a reply draft on an existing ticket lives; shared drafts are for new emails
+            or explicit requests.
+
+            Args:
+                params (DraftTicketIdParams): ticket_id (int): internal ticket ID.
+
+            Returns:
+                dict: {"exists": false} or {"exists": true, "taskbar_id", "article"} where article
+                holds body, type, to, cc, subject and internal.
+            """
+            entry = _find_reply_taskbar(self.get_client(), params.ticket_id)
+            if entry is None:
+                return {"exists": False}
+            return {"exists": True, "taskbar_id": entry.get("id"), "article": _reply_article(entry)}
+
+        @self.mcp.tool(annotations=_destructive_write_annotations("Save Reply In Progress"))
+        @flat_params(ReplyInProgressSaveParams)
+        def zammad_save_reply_in_progress(params: ReplyInProgressSaveParams) -> dict[str, Any]:
+            """Default tool for any request to draft or prepare a reply on an existing ticket. Without
+            reply_to_article_id it answers the latest customer email: to, cc, subject and threading come from it.
+
+            Use zammad_save_ticket_shared_draft only when the user explicitly asks for a shared draft.
+
+            Draft only: never sends and never creates an article. It replaces the body and fills the
+            reply fields from the answered article; explicit to, cc, subject, type and internal win over
+            those. It creates the taskbar entry when the ticket is not open.
+
+            Args:
+                params (ReplyInProgressSaveParams): ticket_id, body, content_type (plain text is
+                    escaped), reply_to_article_id (email article to answer), to, cc, subject,
+                    type (email or note), internal.
+
+            Returns:
+                dict: {"taskbar_id": int | None, "created": bool}.
+            """
+            client = self.get_client()
+            defaults = _reply_defaults(client, params.ticket_id, params.reply_to_article_id)
+            entry = _find_reply_taskbar(client, params.ticket_id)
+            body = _draft_body_html(params.body, params.content_type)
+            given = _given_fields(params, ("type", "internal", "to", "cc", "subject"))
+            fields = {**defaults, "body": body, **given}
+            return self._write_reply_taskbar(client, params.ticket_id, entry, fields)
+
+    @staticmethod
+    def _write_reply_taskbar(
+        client: ZammadClient, ticket_id: int, entry: dict[str, Any] | None, fields: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Create the reply taskbar entry, or merge ``fields`` into the article of the existing one.
+
+        Args:
+            client: Zammad client.
+            ticket_id: Internal ticket ID.
+            entry: Desktop taskbar entry of the ticket; None when the ticket is not open.
+            fields: Reply-box fields to write.
+
+        Returns:
+            ``taskbar_id`` of the written entry, and ``created``: True for a new entry.
+        """
+        if entry is None:
+            new_entry = TaskbarEntry(
+                key=_reply_taskbar_key(ticket_id),
+                callback="TicketZoom",
+                params={"ticket_id": ticket_id, "shown": True},
+                state={"article": {"in_reply_to": "", "subtype": "", "type": "email", "internal": False, **fields}},
+            )
+            saved = client.create_taskbar(new_entry.model_dump())
+            return {"taskbar_id": saved.get("id"), "created": True}
+        state = dict(entry.get("state") or {})
+        state["article"] = {**_reply_article(entry), **fields}
+        saved = client.update_taskbar(int(entry["id"]), {"state": state})
+        return {"taskbar_id": saved.get("id", entry.get("id")), "created": False}
 
     def _setup_webhooks(self) -> None:
         """Expose the Zammad webhook ingress route (HTTP transport only)."""
