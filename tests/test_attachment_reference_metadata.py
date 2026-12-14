@@ -4,6 +4,22 @@ import pytest
 
 from tests.attachment_reference_support import source_article
 
+
+def test_client_explains_embedded_images_are_out_of_scope(attachment_api):
+    client, api = attachment_api
+    article = source_article()
+    article["inline_attachments"] = article["attachments"]
+    article["attachments"] = []
+    api.ticket_article.find.return_value = article
+    api.ticket_article.find.side_effect = None
+
+    with pytest.raises(ValueError, match="embedded article images are not supported"):
+        client.add_article(41, "Reuse", source_article_id=72, attachment_ids=[91])
+
+    api.ticket_article_attachment.download.assert_not_called()
+    api.ticket_article.create.assert_not_called()
+
+
 BAD_METADATA = [
     {"attachments": []},
     {"attachments": None},

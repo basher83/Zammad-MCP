@@ -51,9 +51,42 @@ class ZammadAPIError(Exception):
         super().__init__(f"HTTP {status_code} from Zammad: {body} (URL: {url})")
 
 
+def _api_body(response: Any, url: str) -> dict[str, Any] | list[Any] | None:
+    """Return the parsed JSON body of a 2xx Zammad response.
+
+    Args:
+        response: Response of a direct session call.
+        url: URL that the error reports.
+
+    Returns:
+        The decoded object or list, or None when the body is empty.
+
+    Raises:
+        ZammadAPIError: Non-2xx status, a body that is not JSON, or JSON that is neither an object nor a list.
+    """
+    if not _is_2xx(response.status_code):
+        try:
+            body = response.json()
+        except ValueError:
+            body = response.text
+        raise ZammadAPIError(response.status_code, url, body)
+    if response.status_code == _HTTP_NO_CONTENT or not response.content:
+        return None
+    try:
+        data = response.json()
+    except (TypeError, ValueError) as exc:
+        raise ZammadAPIError(response.status_code, url, response.text) from exc
+    if not isinstance(data, (dict, list)):
+        raise ZammadAPIError(response.status_code, url, f"Unexpected response shape: {type(data).__name__}")
+    return data
+
+
 # Direct session calls bypass zammad_py, which sets no timeout; bound them so a
 # stalled Zammad server cannot hang a tool call indefinitely.
 REQUEST_TIMEOUT_SECONDS = 30.0
+REFERENCE_ARTICLE_TIMEOUT = (5.0, REQUEST_TIMEOUT_SECONDS)
+
+GROUPS_PAGE_SIZE = 100
 
 
 class ZammadClient:
@@ -455,9 +488,20 @@ class ZammadClient:
                 - filename: str
                 - data: str (base64-encoded content)
                 - mime-type: str
+            source_article_id: Optional source article on the target ticket. Requires
+                attachment_ids and cannot be combined with attachments.
+            attachment_ids: Optional IDs of regular attachments on the source article,
+                in requested order. Requires source_article_id.
 
         Returns:
             Created article data with attachment metadata
+
+        Raises:
+            ValueError: Invalid input or failed reference reads abort before writing.
+                A reference create error reports an unknown outcome; do not retry
+                automatically. Check the target ticket first.
+            requests.RequestException: If the legacy write fails at the HTTP boundary.
+            CircuitOpenError: If the circuit breaker blocks a legacy write.
         """
         if time_unit is not None and time_unit <= 0:
             raise ValueError("time_unit must be greater than 0")
@@ -479,8 +523,27 @@ class ZammadClient:
         if source is None or identifiers is None:
             return inline
         return resolve_attachments(
-            ticket_id, source, identifiers, self.api.ticket_article.find, self._download_reference_attachment
+            ticket_id, source, identifiers, self._find_reference_article, self._download_reference_attachment
         )
+
+    def _find_reference_article(self, article_id: int) -> dict[str, Any]:
+        """Fetch one source snapshot with bounded connection and read times.
+
+        Args:
+            article_id: Validated source article ID.
+
+        Returns:
+            The source article response object.
+
+        Raises:
+            requests.RequestException: If the read or JSON decoding fails.
+            ValueError: If the status is not successful.
+            TypeError: If the response JSON is not an object.
+        """
+        response = self.api.session.get(
+            f"{self.api.ticket_article.url}/{article_id}", timeout=REFERENCE_ARTICLE_TIMEOUT
+        )
+        return self._reference_article_json(response)
 
     def _download_reference_attachment(self, ticket_id: int, article_id: int, attachment_id: int) -> bytes:
         """Read reference content as raw bytes through the authenticated transport.
@@ -497,13 +560,15 @@ class ZammadClient:
             Unmodified HTTP response bytes.
 
         Raises:
-            requests.HTTPError: If the download fails.
+            requests.RequestException: If the request fails.
+            ValueError: If the server does not return a complete file response.
         """
         response: requests.Response = self.api.session.get(
             f"{self.api.url}ticket_attachment/{ticket_id}/{article_id}/{attachment_id}",
             timeout=REQUEST_TIMEOUT_SECONDS,
         )
-        response.raise_for_status()
+        if response.status_code != _HTTP_OK:
+            raise ValueError("Attachment download did not return HTTP 200")
         return response.content
 
     @staticmethod
@@ -527,15 +592,52 @@ class ZammadClient:
         """Create once, hiding reference payloads from external error messages."""
         if referenced:
             return reference_call(
-                self._create_article,
+                self._create_reference_article,
                 "Article creation failed; outcome unknown. Do not retry automatically.",
                 data,
             )
-        return self._create_article(data)
-
-    def _create_article(self, data: dict[str, Any]) -> dict[str, Any]:
-        """Create once and convert the upstream response inside the error boundary."""
         return dict(self.api.ticket_article.create(data))
+
+    def _create_reference_article(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Post the reference payload once without redirecting it.
+
+        Args:
+            data: Article payload with resolved attachment uploads.
+
+        Returns:
+            The create response object.
+
+        Raises:
+            requests.RequestException: If sending or JSON decoding fails.
+            ValueError: If the status is not successful.
+            TypeError: If the response JSON is not an object.
+        """
+        response = self.api.session.post(
+            self.api.ticket_article.url, json=data, timeout=REFERENCE_ARTICLE_TIMEOUT, allow_redirects=False
+        )
+        return self._reference_article_json(response)
+
+    @staticmethod
+    def _reference_article_json(response: requests.Response) -> dict[str, Any]:
+        """Require a successful object response inside the reference error boundary.
+
+        Args:
+            response: HTTP response from a reference article operation.
+
+        Returns:
+            The decoded JSON object.
+
+        Raises:
+            ValueError: If the status is not successful.
+            TypeError: If the response JSON is not an object.
+            requests.JSONDecodeError: If the response is not JSON.
+        """
+        if not _is_2xx(response.status_code):
+            raise ValueError("Reference article request did not return a successful status")
+        data = response.json()
+        if not isinstance(data, dict):
+            raise TypeError("Reference article response is not a JSON object")
+        return data
 
     def get_user(self, user_id: int) -> dict[str, Any]:
         """Get user information by ID."""
@@ -593,9 +695,21 @@ class ZammadClient:
         return list(result)
 
     def get_groups(self) -> list[dict[str, Any]]:
-        """Get all groups."""
-        result = self.api.group.all()
-        return list(result)
+        """Get every group, walking all pages.
+
+        zammad_py returns 10 items per page by default, so one request misses the rest.
+
+        Returns:
+            Every group the token may read; an empty list when there is none.
+        """
+        groups: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            batch = list(self.api.group.all(filters={"page": page, "per_page": GROUPS_PAGE_SIZE}))
+            groups.extend(batch)
+            if len(batch) < GROUPS_PAGE_SIZE:
+                return groups
+            page += 1
 
     def get_ticket_states(self) -> list[dict[str, Any]]:
         """Get all ticket states."""
@@ -680,46 +794,31 @@ class ZammadClient:
         path = "/".join(str(p) for p in parts)
         return f"{self.api.url}knowledge_bases/{path}"
 
-    def _kb_raise_or_return(self, response: Any) -> dict[str, Any] | list[Any]:
-        """Raise ZammadAPIError on HTTP error, otherwise return the parsed JSON body.
+    def _kb_object(self, response: Any, what: str) -> dict[str, Any]:
+        """Return the JSON object of a knowledge-base response.
 
-        Empty, malformed, or unexpected bodies on KB endpoints are also raised
-        as ZammadAPIError so API failures never leak untyped exceptions.
+        Args:
+            response: Response of a knowledge-base session call.
+            what: Name of the expected payload, used in the error message.
+
+        Returns:
+            The decoded JSON object.
+
+        Raises:
+            ZammadAPIError: HTTP error, empty or unparsable body, or a body that is not a JSON object.
         """
-        if not _is_2xx(response.status_code):
-            try:
-                body = response.json()
-            except ValueError:
-                body = response.text
-            raise ZammadAPIError(response.status_code, response.url, body)
-        if response.status_code == _HTTP_NO_CONTENT or not response.content:
-            raise ZammadAPIError(
-                response.status_code,
-                response.url,
-                "Empty response body from KB endpoint",
-            )
-        try:
-            data = response.json()
-        except (TypeError, ValueError) as exc:
-            raise ZammadAPIError(response.status_code, response.url, response.text) from exc
-        if isinstance(data, (dict, list)):
-            return data
-        raise ZammadAPIError(
-            response.status_code,
-            response.url,
-            f"Unexpected KB response shape: {type(data).__name__}",
-        )
+        payload = _api_body(response, response.url)
+        if payload is None:
+            raise ZammadAPIError(response.status_code, response.url, "Empty response body from KB endpoint")
+        if not isinstance(payload, dict):
+            shape = f"Unexpected {what} response shape: {type(payload).__name__}"
+            raise ZammadAPIError(response.status_code, response.url, shape)
+        return payload
 
     def list_knowledge_bases(self) -> list[dict[str, Any]]:
         """List all knowledge bases from Zammad's permission-filtered bootstrap payload."""
-        response = self.api.session.post(self.api.url + "knowledge_bases/init")
-        payload = self._kb_raise_or_return(response)
-        if not isinstance(payload, dict):
-            raise ZammadAPIError(
-                response.status_code,
-                response.url,
-                f"Unexpected knowledge_bases init response shape: {type(payload).__name__}",
-            )
+        response = self.api.session.post(self.api.url + "knowledge_bases/init", timeout=REQUEST_TIMEOUT_SECONDS)
+        payload = self._kb_object(response, "knowledge_bases init")
         assets = payload.get("assets", {})
         if not isinstance(assets, dict):
             raise ZammadAPIError(
@@ -747,27 +846,13 @@ class ZammadClient:
 
     def get_knowledge_base(self, kb_id: int) -> dict[str, Any]:
         """Get a single knowledge base by ID."""
-        response = self.api.session.get(self._kb_url(kb_id))
-        result = self._kb_raise_or_return(response)
-        if not isinstance(result, dict):
-            raise ZammadAPIError(
-                response.status_code,
-                response.url,
-                f"Unexpected knowledge_base response shape: {type(result).__name__}",
-            )
-        return result
+        response = self.api.session.get(self._kb_url(kb_id), timeout=REQUEST_TIMEOUT_SECONDS)
+        return self._kb_object(response, "knowledge_base")
 
     def get_kb_category(self, kb_id: int, category_id: int) -> dict[str, Any]:
         """Get a single KB category."""
-        response = self.api.session.get(self._kb_url(kb_id, "categories", category_id))
-        result = self._kb_raise_or_return(response)
-        if not isinstance(result, dict):
-            raise ZammadAPIError(
-                response.status_code,
-                response.url,
-                f"Unexpected kb_category response shape: {type(result).__name__}",
-            )
-        return result
+        response = self.api.session.get(self._kb_url(kb_id, "categories", category_id), timeout=REQUEST_TIMEOUT_SECONDS)
+        return self._kb_object(response, "kb_category")
 
     def get_kb_answer(self, kb_id: int, answer_id: int) -> dict[str, Any]:
         """
@@ -777,24 +862,17 @@ class ZammadClient:
         so KnowledgeBaseAnswerTranslationContent (body) is included.
         """
         url = self._kb_url(kb_id, "answers", answer_id)
-        response = self.api.session.get(url)
-        payload = self._kb_raise_or_return(response)
-        if not isinstance(payload, dict):
-            raise ZammadAPIError(
-                response.status_code,
-                response.url,
-                f"Unexpected kb_answer response shape: {type(payload).__name__}",
-            )
+        response = self.api.session.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
+        payload = self._kb_object(response, "kb_answer")
         assets = payload.get("assets") or {}
         answer_entry = (assets.get("KnowledgeBaseAnswer") or {}).get(str(answer_id)) or {}
         translation_ids: list[int] = answer_entry.get("translation_ids") or []
-        if translation_ids:
-            translation_id = translation_ids[0]
-            response2 = self.api.session.get(url, params={"include_contents": translation_id})
-            data = self._kb_raise_or_return(response2)
-            if isinstance(data, dict):
-                return data
-        return payload
+        if not translation_ids:
+            return payload
+        response2 = self.api.session.get(
+            url, params={"include_contents": translation_ids[0]}, timeout=REQUEST_TIMEOUT_SECONDS
+        )
+        return self._kb_object(response2, "kb_answer")
 
     # --- KB extraction helpers (operate on compound payloads) ---
 

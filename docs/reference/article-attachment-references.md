@@ -5,7 +5,9 @@ same ticket. The server downloads and re-uploads the files; the MCP request and
 response contain metadata, not base64 file content.
 
 First obtain the source article ID and its attachment IDs with the existing
-read tools. Then pass both reference fields:
+read tools. Only regular files listed in the source article's `attachments`
+are reusable; images embedded in its body (`inline_attachments`) are not
+supported. Then pass both reference fields:
 
 ```json
 {
@@ -40,7 +42,9 @@ an explicitly empty inline list.
   again after downloading. A detected change aborts creation.
 
 Files retain their bytes, filenames, and requested order. Two distinct attachment
-IDs may have the same filename. When MIME metadata is absent, common PDF, PNG,
+IDs may have the same filename. MIME metadata includes Zammad's upload
+`Content-Type` preference. MIME parameter values are limited to ASCII.
+When MIME metadata is absent, common PDF, PNG,
 JPEG, GIF, and ZIP signatures are recognized; other content uses
 `application/octet-stream`. Filenames are not used to guess MIME types.
 
@@ -58,7 +62,12 @@ that happen after the final read, or content changes with unchanged size and
 metadata, cannot be excluded.
 
 Reference-mode external read, download, write, and response-conversion errors use generic messages
-instead of including API response bodies or file content. A write is attempted
-once. Article creation is non-idempotent and may send an email: do not retry
-an uncertain failure automatically. Check the target ticket before deciding
-whether another create operation is appropriate.
+instead of including API response bodies or file content. Source-article reads
+have connect and read timeouts; creation is attempted once and does not follow
+redirects.
+
+Article creation is non-idempotent and may send an email. If the outcome is
+uncertain, inspect the full target conversation in Zammad or page through the
+relevant articles with `zammad_get_ticket` and `article_offset`. The default
+call returns only the first ten articles; not seeing the reply on that page
+does not mean it was not sent. Do not retry if you cannot confirm the outcome.

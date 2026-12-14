@@ -1,5 +1,7 @@
 """Supply fictional Zammad capabilities for attachment-reference tests."""
 
+from functools import partial
+from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
@@ -35,13 +37,49 @@ def created_article():
     }
 
 
+def mock_reference_request(api: Mock, method: str, url: str, **options: Any) -> Mock:
+    """Route raw requests to the test fixture's configured response doubles.
+
+    Args:
+        api: Mock SDK with test-controlled response data.
+        method: HTTP method from the real client.
+        url: Request URL from the real client.
+        **options: Request options, including the JSON write payload.
+
+    Returns:
+        A buffered response double with the configured payload.
+
+    Raises:
+        AssertionError: If no fixture route matches the request.
+    """
+    article_url = api.ticket_article.url
+    if method == "GET" and url.startswith(f"{article_url}/"):
+        return Mock(status_code=200, json=Mock(return_value=api.ticket_article.find(int(url.rsplit("/", 1)[1]))))
+    if method == "GET" and url.startswith(f"{api.url}ticket_attachment/"):
+        return Mock(status_code=200, content=api.ticket_article_attachment.download())
+    if method == "POST" and url == article_url:
+        return Mock(status_code=201, json=Mock(return_value=api.ticket_article.create(options["json"])))
+    raise AssertionError(f"Unexpected fixture request: {method} {url}")
+
+
 @pytest.fixture
-def attachment_api(monkeypatch):
-    """Provide the real client with a controlled external API boundary."""
+def attachment_api(monkeypatch: pytest.MonkeyPatch) -> tuple[ZammadClient, Mock]:
+    """Provide the real client with a controlled external API boundary.
+
+    The mock SDK's download method supplies fixture bytes only. Production
+    downloads use raw session responses, not the SDK download method.
+
+    Args:
+        monkeypatch: Fixture used to forbid network access.
+
+    Returns:
+        The client and the API mock used to configure responses.
+    """
     monkeypatch.setattr("requests.sessions.Session.request", reject_network)
     api = Mock()
     api.url = "https://example.invalid/api/v1/"
-    api.session.request.side_effect = lambda *_args, **_kwargs: Mock(content=api.ticket_article_attachment.download())
+    api.ticket_article.url = f"{api.url}ticket_articles"
+    api.session.request.side_effect = partial(mock_reference_request, api)
     api.user.me.return_value = {"id": 12}
     api.ticket_article.find.side_effect = lambda _identifier: source_article()
     api.ticket_article_attachment.download.return_value = b"%PDF-1.7"

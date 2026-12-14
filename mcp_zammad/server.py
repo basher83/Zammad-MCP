@@ -123,10 +123,10 @@ MAX_EXPORT_ERRORS_LOGGED = 100  # Maximum number of per-ticket errors to log dur
 def _read_only_annotations(title: str) -> ToolAnnotations:
     """Create read-only tool annotations with title."""
     return ToolAnnotations(
-        readOnlyHint=True,
-        destructiveHint=False,
-        idempotentHint=True,
-        openWorldHint=True,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
         title=title,
     )
 
@@ -134,10 +134,10 @@ def _read_only_annotations(title: str) -> ToolAnnotations:
 def _write_annotations(title: str) -> ToolAnnotations:
     """Create write tool annotations with title."""
     return ToolAnnotations(
-        readOnlyHint=False,
-        destructiveHint=False,
-        idempotentHint=False,
-        openWorldHint=True,
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=True,
         title=title,
     )
 
@@ -145,10 +145,10 @@ def _write_annotations(title: str) -> ToolAnnotations:
 def _destructive_write_annotations(title: str) -> ToolAnnotations:
     """Create destructive write tool annotations with title."""
     return ToolAnnotations(
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=True,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=True,
         title=title,
     )
 
@@ -156,10 +156,10 @@ def _destructive_write_annotations(title: str) -> ToolAnnotations:
 def _idempotent_write_annotations(title: str) -> ToolAnnotations:
     """Create idempotent write tool annotations with title."""
     return ToolAnnotations(
-        readOnlyHint=False,
-        destructiveHint=False,
-        idempotentHint=True,
-        openWorldHint=True,
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
         title=title,
     )
 
@@ -1967,14 +1967,13 @@ class ZammadMCPServer:
         def zammad_add_article(params: ArticleCreate) -> Article:
             """Add a comment, note, or email to an existing ticket.
 
-            Use the internal ticket_id, not the ticket number. Set internal=true for a note that
-            only agents see. text/plain bodies are HTML-escaped before sending. To open a ticket
-            use zammad_create_ticket; to change ticket fields use zammad_update_ticket.
+            Use the internal ticket_id, not the ticket number. Set internal=true for private notes.
+            text/plain is HTML-escaped. Open with zammad_create_ticket; edit with zammad_update_ticket.
 
-            Reuse files without model-context base64: supply source_article_id and attachment_ids
-            together, not inline attachments. Same ticket only; select 1-10 unique positive integer
-            IDs (10 MiB/file, 25 MiB total). Reads and lengths are verified. Non-idempotent write:
-            do not retry automatically.
+            Reuse files (not embedded images) without base64: pass source_article_id and attachment_ids,
+            not attachments. Same ticket; 1-10 unique positive integer IDs (10 MiB/file, 25 MiB total).
+            Do not retry automatically. If creation is uncertain, check the target ticket in Zammad
+            or page with zammad_get_ticket using article_offset; do not retry if still uncertain.
 
             Args:
                 params (ArticleCreate): Validated article creation parameters containing:
@@ -2022,8 +2021,7 @@ class ZammadMCPServer:
                   any API call
                 - Without attachment references, Zammad errors (HTTP error text for 401/403/404,
                   e.g. unknown ticket_id) propagate unchanged through FastMCP
-                - Reference-mode external errors omit upstream response bodies and file content;
-                  after creation or response validation fails, check the ticket before retrying
+                - Reference-mode external errors omit upstream response bodies and file content
                 - Sanitizes HTML content if content_type is text/html
                 - Validates base64 encoding before upload
                 - Sanitizes filenames to prevent path traversal
@@ -2058,11 +2056,12 @@ class ZammadMCPServer:
             )
 
             if params.source_article_id is not None:
-                return reference_call(
+                article: Article = reference_call(
                     Article.model_validate,
                     "Article response is invalid; outcome unknown. Do not retry automatically.",
                     article_data,
                 )
+                return article
             return Article(**article_data)
 
         @self.mcp.tool(annotations=_read_only_annotations("Get Article Attachments"))
@@ -3643,8 +3642,7 @@ class ZammadMCPServer:
             Errors (auth, network, HTTP 5xx, ...) are raised as
             ZammadAPIError so the MCP client sees a real tool error.
 
-            Note:
-                Requires knowledge_base.reader or knowledge_base.editor permission.
+            Requires knowledge_base.reader or knowledge_base.editor permission.
             """
             client = self.get_client()
             kbs = client.list_knowledge_bases()
@@ -3668,9 +3666,8 @@ class ZammadMCPServer:
         def zammad_get_knowledge_base(params: GetKnowledgeBaseParams) -> str:
             """Get details of a specific knowledge base by ID.
 
-            Note:
-                Requires knowledge_base.reader or knowledge_base.editor permission.
-                Use ``zammad_list_knowledge_bases`` to discover available KB IDs.
+            Use ``zammad_list_knowledge_bases`` to discover available KB IDs.
+            Requires knowledge_base.reader or knowledge_base.editor permission.
             """
             client = self.get_client()
             kb = client.get_knowledge_base(params.kb_id)
@@ -3688,8 +3685,7 @@ class ZammadMCPServer:
         def zammad_get_kb_category(params: GetKBCategoryParams) -> str:
             """Get a knowledge base category by ID.
 
-            Note:
-                Requires knowledge_base.reader or knowledge_base.editor permission.
+            Requires knowledge_base.reader or knowledge_base.editor permission.
             """
             client = self.get_client()
             category = client.get_kb_category(params.kb_id, params.category_id)

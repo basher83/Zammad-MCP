@@ -14,11 +14,6 @@ INVALID_SELECTIONS = [
     {"source_article_id": 72, "attachment_ids": [91, 91]},
     {"source_article_id": 72, "attachment_ids": list(range(1, 12))},
     {"source_article_id": 72, "attachment_ids": [91], "attachments": []},
-    {
-        "source_article_id": 72,
-        "attachment_ids": [91],
-        "attachments": [{"filename": "inline.txt", "data": "eA==", "mime-type": "text/plain"}],
-    },
 ]
 
 
@@ -28,7 +23,15 @@ def test_model_rejects_invalid_reference_selection(selection):
         ArticleCreate(ticket_id=41, body="Reuse", **selection)
 
 
-@pytest.mark.parametrize("selection", INVALID_SELECTIONS[:-1])
+def test_model_rejects_mixing_valid_inline_attachment_with_references():
+    attachment = {"filename": "inline.txt", "data": "eA==", "mime_type": "text/plain"}
+    payload = {"ticket_id": 41, "body": "Reuse", "attachments": [attachment]}
+    ArticleCreate.model_validate(payload)
+    with pytest.raises(ValidationError, match="Inline attachments cannot be combined with attachment references"):
+        ArticleCreate.model_validate({**payload, "source_article_id": 72, "attachment_ids": [91]})
+
+
+@pytest.mark.parametrize("selection", INVALID_SELECTIONS)
 def test_client_rejects_invalid_selection_before_io(attachment_api, selection):
     client, api = attachment_api
     with pytest.raises(ValueError):

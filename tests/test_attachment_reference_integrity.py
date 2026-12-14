@@ -1,6 +1,7 @@
 """Validate downloaded content and repeated reads before the single write."""
 
 from copy import deepcopy
+from unittest.mock import call
 
 import pytest
 
@@ -36,8 +37,15 @@ def test_client_rejects_changed_source_between_reads(attachment_api, change):
     else:
         changed.update(change)
     api.ticket_article.find.side_effect = [initial, changed]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Source article (?:changed|does not belong)|Referenced attachment is absent"):
         client.add_article(41, "Reuse", source_article_id=72, attachment_ids=[91])
+    assert api.ticket_article.find.call_args_list == [call(72), call(72)]
+    api.ticket_article_attachment.download.assert_called_once_with()
+    assert [request.args[1] for request in api.session.wrapped.request.call_args_list] == [
+        "https://example.invalid/api/v1/ticket_articles/72",
+        "https://example.invalid/api/v1/ticket_attachment/41/72/91",
+        "https://example.invalid/api/v1/ticket_articles/72",
+    ]
     api.ticket_article.create.assert_not_called()
 
 

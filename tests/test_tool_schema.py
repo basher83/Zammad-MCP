@@ -63,7 +63,7 @@ def harness() -> Iterator[Harness]:
 async def _tool_schemas(server: ZammadMCPServer) -> dict[str, dict[str, Any]]:
     async with Client(server.mcp) as client:
         tools = await client.list_tools()
-    return {tool.name: tool.inputSchema for tool in tools}
+    return {tool.name: tool.input_schema for tool in tools}
 
 
 async def _call_expecting_error(server: ZammadMCPServer, name: str, arguments: dict[str, Any]) -> str:

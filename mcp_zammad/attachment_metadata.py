@@ -11,6 +11,7 @@ MAX_FILENAME_LENGTH = 255
 ASCII_PRINTABLE_START = 32
 CONTROL_RANGE_START = 127
 CONTROL_RANGE_END = 159
+UNSAFE_FILENAME_CHARACTERS = frozenset("/\\:")
 
 
 class ReferencedAttachment(NamedTuple):
@@ -41,6 +42,23 @@ def attachment_size(value: Any) -> int:
     return value
 
 
+def _is_unsafe_filename_character(character: str) -> bool:
+    """Identify path separators and control characters forbidden in filenames.
+
+    Args:
+        character: A single filename character.
+
+    Returns:
+        Whether the character makes a filename unsafe.
+    """
+    codepoint = ord(character)
+    return (
+        character in UNSAFE_FILENAME_CHARACTERS
+        or codepoint < ASCII_PRINTABLE_START
+        or CONTROL_RANGE_START <= codepoint <= CONTROL_RANGE_END
+    )
+
+
 def attachment_filename(value: Any) -> str:
     """Reject unsafe names rather than silently renaming referenced files.
 
@@ -55,12 +73,7 @@ def attachment_filename(value: Any) -> str:
     """
     if not isinstance(value, str) or not value or value in {".", ".."} or len(value) > MAX_FILENAME_LENGTH:
         raise ValueError("Unsafe attachment filename")
-    if any(character in value for character in ("/", "\\", ":")):
-        raise ValueError("Unsafe attachment filename")
-    if any(
-        ord(character) < ASCII_PRINTABLE_START or CONTROL_RANGE_START <= ord(character) <= CONTROL_RANGE_END
-        for character in value
-    ):
+    if any(map(_is_unsafe_filename_character, value)):
         raise ValueError("Unsafe attachment filename")
     return value
 
@@ -108,7 +121,9 @@ def select_attachments(article: dict[str, Any], identifiers: list[int]) -> list[
     except TypeError:
         raise ValueError("Invalid source attachment metadata") from None
     if any(identifier not in indexed for identifier in identifiers):
-        raise ValueError("Referenced attachment is absent from the source article")
+        raise ValueError(
+            "Referenced attachment is absent from the source article; embedded article images are not supported"
+        )
     selected = [
         ReferencedAttachment(
             identifier,

@@ -1,18 +1,32 @@
 """Exercise attachment reuse through the public MCP boundary."""
 
 import base64
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 from fastmcp import Client
+from fastmcp.client.client import CallToolResult
 from fastmcp.exceptions import ToolError
 
+from mcp_zammad.client import ZammadClient
 from mcp_zammad.server import ZammadMCPServer
 from tests.attachment_reference_support import created_article, source_article
 
 
-async def call_article(client, **parameters):
-    """Invoke the registered MCP tool with a supplied client capability."""
+async def call_article(client: ZammadClient, **parameters: Any) -> CallToolResult:
+    """Invoke the registered MCP tool with a supplied client capability.
+
+    Args:
+        client: Client exposed to the MCP server for this call.
+        **parameters: Tool arguments overriding the default ticket and body.
+
+    Returns:
+        The public FastMCP tool result.
+
+    Raises:
+        ToolError: If MCP rejects the tool call.
+    """
     server = ZammadMCPServer()
     with patch("mcp_zammad.server.ZammadClient", return_value=client):
         async with Client(server.mcp) as mcp:
@@ -30,6 +44,8 @@ async def test_mcp_reuses_attachment_without_model_base64(attachment_api):
         attachment_ids=[91],
     )
     assert not result.is_error
+    assert result.structured_content is not None
+    assert result.structured_content["id"] == 73
     payload = api.ticket_article.create.call_args.args[0]
     assert payload["attachments"] == [
         {
@@ -42,6 +58,19 @@ async def test_mcp_reuses_attachment_without_model_base64(attachment_api):
     assert "source_article_id" not in payload
     assert "attachment_ids" not in payload
     assert "JVBERi0xLjc=" not in str(result)
+
+
+@pytest.mark.asyncio
+async def test_mcp_description_explains_reference_scope_and_recovery(attachment_api):
+    client, _ = attachment_api
+    with patch("mcp_zammad.server.ZammadClient", return_value=client):
+        async with Client(ZammadMCPServer().mcp) as mcp:
+            tool = next(tool for tool in await mcp.list_tools() if tool.name == "zammad_add_article")
+    description = tool.description or ""
+    assert "not embedded images" in description
+    assert "check the target ticket" in description
+    assert "article_offset" in description
+    assert "do not retry if still uncertain" in description
 
 
 @pytest.mark.parametrize("field,value", [("ticket_id", 42), ("id", 74)])

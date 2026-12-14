@@ -1,6 +1,7 @@
 """Exercise inclusive file and selection limits through the public client."""
 
 import base64
+from typing import Any
 
 import pytest
 
@@ -9,8 +10,15 @@ from tests.attachment_reference_support import source_article
 MIB = 1024 * 1024
 
 
-def sized_article(sizes):
-    """Return selected metadata for exact byte-count boundaries."""
+def sized_article(sizes: tuple[int, ...]) -> dict[str, Any]:
+    """Return selected metadata for exact byte-count boundaries.
+
+    Args:
+        sizes: File sizes in bytes, in reference order.
+
+    Returns:
+        A fresh source article with attachment IDs starting at 91.
+    """
     article = source_article()
     article["attachments"] = [
         {"id": 91 + index, "filename": "file.bin", "size": size} for index, size in enumerate(sizes)
