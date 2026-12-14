@@ -11,12 +11,13 @@ Scope:
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from mcp_zammad import server as srv
-from mcp_zammad.client import ZammadAPIError, ZammadClient
+from mcp_zammad.client import REQUEST_TIMEOUT_SECONDS, ZammadAPIError, ZammadClient
 from mcp_zammad.server import (
     _format_kb_answer_markdown,
     _format_kb_category_markdown,
@@ -69,26 +70,29 @@ def kb_client() -> ZammadClient:
 
 class TestZammadAPIErrorAndRaise:
     def test_raise_on_4xx_with_json_body(self, kb_client: ZammadClient) -> None:
-        resp = _make_response(403, {"error": "Forbidden"})
+        kb_client.api.session.get.return_value = _make_response(403, {"error": "Forbidden"})
         with pytest.raises(ZammadAPIError) as exc:
-            kb_client._kb_raise_or_return(resp)
+            kb_client.get_knowledge_base(1)
         assert exc.value.status_code == 403
         assert exc.value.body == {"error": "Forbidden"}
+        assert exc.value.url == "https://zammad.example/api/v1/knowledge_bases"
 
     def test_raise_on_5xx_with_text_body(self, kb_client: ZammadClient) -> None:
         resp = _make_response(500, content=b"server boom")
         resp.json.side_effect = ValueError("no json")
         resp.text = "server boom"
+        kb_client.api.session.get.return_value = resp
         with pytest.raises(ZammadAPIError) as exc:
-            kb_client._kb_raise_or_return(resp)
+            kb_client.get_knowledge_base(1)
         assert exc.value.status_code == 500
         assert exc.value.body == "server boom"
 
     def test_204_or_empty_body_raises(self, kb_client: ZammadClient) -> None:
-        resp = _make_response(204)
+        kb_client.api.session.get.return_value = _make_response(204)
         with pytest.raises(ZammadAPIError) as exc:
-            kb_client._kb_raise_or_return(resp)
+            kb_client.get_knowledge_base(1)
         assert exc.value.status_code == 204
+        assert exc.value.body == "Empty response body from KB endpoint"
 
 
 class TestListKnowledgeBases:
@@ -109,7 +113,9 @@ class TestListKnowledgeBases:
             {"id": 1, "active": True},
             {"id": 3, "active": True},
         ]
-        kb_client.api.session.post.assert_called_once_with(kb_client.api.url + "knowledge_bases/init")
+        kb_client.api.session.post.assert_called_once_with(
+            kb_client.api.url + "knowledge_bases/init", timeout=REQUEST_TIMEOUT_SECONDS
+        )
         kb_client.api.session.get.assert_not_called()
 
     def test_empty_init_payload_returns_empty_list(self, kb_client: ZammadClient) -> None:
@@ -195,6 +201,36 @@ class TestSimpleGetters:
         result = kb_client.get_kb_answer(1, 7)
         assert "KnowledgeBaseAnswerTranslationContent" in result["assets"]
         assert kb_client.api.session.get.call_count == 2
+
+
+_ANSWER_WITH_TRANSLATION = {"id": 7, "assets": {"KnowledgeBaseAnswer": {"7": {"id": 7, "translation_ids": [42]}}}}
+
+
+def test_get_kb_answer_rejects_non_object_content_response(kb_client: ZammadClient) -> None:
+    first = _make_response(200, _ANSWER_WITH_TRANSLATION)
+    kb_client.api.session.get.side_effect = [first, _make_response(200, [{"id": 7}])]
+    with pytest.raises(ZammadAPIError):
+        kb_client.get_kb_answer(1, 7)
+
+
+@pytest.mark.parametrize(
+    ("verb", "call"),
+    [
+        ("post", ZammadClient.list_knowledge_bases),
+        ("get", lambda client: client.get_knowledge_base(1)),
+        ("get", lambda client: client.get_kb_category(1, 2)),
+        ("get", lambda client: client.get_kb_answer(1, 7)),
+    ],
+)
+def test_kb_requests_are_bounded_by_the_request_timeout(
+    kb_client: ZammadClient, verb: str, call: Callable[[ZammadClient], object]
+) -> None:
+    request = getattr(kb_client.api.session, verb)
+    request.return_value = _make_response(200, _ANSWER_WITH_TRANSLATION)
+    call(kb_client)
+    timeouts = [sent.kwargs.get("timeout") for sent in request.call_args_list]
+    assert timeouts
+    assert set(timeouts) == {REQUEST_TIMEOUT_SECONDS}
 
 
 class TestExtraction:
