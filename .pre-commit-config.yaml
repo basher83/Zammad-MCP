@@ -10,12 +10,6 @@ default_install_hook_types:
   - post-rewrite
 
 repos:
-  - repo: https://github.com/astral-sh/uv-pre-commit
-    # uv version.
-    rev: "a1785f8e81fe9936d828bef574e6db07e8c8c374"  # 0.12.23
-    hooks:
-      - id: uv-sync
-
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: "6fec9b7edb08fd9989088709d864a7826dc74e80"  # v0.15.12
     hooks:
@@ -74,6 +68,14 @@ repos:
 
   - repo: local
     hooks:
+      - id: uv-sync
+        name: Sync the venv with mise-pinned uv
+        entry: mise exec -- uv sync --no-active --locked
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [post-checkout, post-merge, post-rewrite]
+
       # Same check as `scripts/validate.sh` in CI. Its failure message
       # explains each rule, so an agent learns why before it retries (#387).
       - id: version-pins
