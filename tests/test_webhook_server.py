@@ -88,8 +88,8 @@ async def test_list_events_tool_is_registered_read_only(server_with_secret: Zamm
 
     tool = tools["zammad_list_events"]
     assert tool.annotations is not None
-    assert tool.annotations.readOnlyHint is True
-    assert tool.annotations.destructiveHint is False
+    assert tool.annotations.read_only_hint is True
+    assert tool.annotations.destructive_hint is False
 
 
 @pytest.mark.asyncio
