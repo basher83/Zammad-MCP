@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from mcp_zammad.client import ConfigException, ZammadClient
+from tests.groups_support import PagedGroupResource
 
 # Non-secret placeholder for tests (avoids bandit S106 on auth kwargs)
 _TEST_AUTH_VALUE = "test-auth-value"
@@ -315,3 +316,25 @@ def test_add_article_without_time_unit_excludes_field(mock_api: MagicMock) -> No
     assert result["id"] == 789
     call_args = mock_instance.ticket_article.create.call_args[0][0]
     assert "time_unit" not in call_args
+
+
+@patch("mcp_zammad.client.ZammadAPI")
+def test_get_groups_returns_groups_from_every_page(mock_api: MagicMock) -> None:
+    """Test that get_groups returns groups beyond the first 10 of a page."""
+    mock_api.return_value.group = PagedGroupResource([{"id": i} for i in range(1, 26)])
+
+    client = ZammadClient(url="https://test.zammad.com/api/v1", http_token=_TEST_AUTH_VALUE)
+
+    assert [group["id"] for group in client.get_groups()] == list(range(1, 26))
+
+
+@patch("mcp_zammad.client.ZammadAPI")
+def test_get_groups_stops_after_the_first_short_page(mock_api: MagicMock) -> None:
+    """Test that get_groups requests pages until one comes back short."""
+    resource = PagedGroupResource([{"id": i} for i in range(1, 206)])
+    mock_api.return_value.group = resource
+
+    client = ZammadClient(url="https://test.zammad.com/api/v1", http_token=_TEST_AUTH_VALUE)
+
+    assert [group["id"] for group in client.get_groups()] == list(range(1, 206))
+    assert resource.pages == [1, 2, 3]
