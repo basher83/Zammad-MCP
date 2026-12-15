@@ -63,3 +63,21 @@ async def test_replacing_save_tools_are_destructive_and_say_replaces() -> None:
         assert listed[name].annotations is not None
         assert listed[name].annotations.destructive_hint is True, name
         assert "replaces" in (listed[name].description or ""), name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["zammad_get_reply_in_progress", "zammad_save_reply_in_progress"])
+async def test_reply_in_progress_tools_say_the_taskbar_api_is_undocumented(name: str) -> None:
+    """Check that a client sees the API risk and the tested Zammad versions on the wire.
+
+    Args:
+        name: Name of a reply-in-progress tool.
+    """
+    with patch("mcp_zammad.server.ZammadClient", return_value=Mock()):
+        server = ZammadMCPServer()
+        async with Client(server.mcp) as mcp_client:
+            listed = {tool.name: tool for tool in await mcp_client.list_tools()}
+    description = listed[name].description or ""
+    assert "undocumented taskbar API" in description
+    assert "7.2.2" in description
+    assert "7.3.1" in description

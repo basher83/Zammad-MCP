@@ -1999,6 +1999,8 @@ class ZammadMCPServer:
             This is where a reply draft on an existing ticket lives; shared drafts are for new emails
             or explicit requests.
 
+            Uses Zammad's undocumented taskbar API, tested on 7.2.2 and 7.3.1.
+
             Args:
                 params (DraftTicketIdParams): ticket_id (int): internal ticket ID.
 
@@ -2022,6 +2024,8 @@ class ZammadMCPServer:
             Draft only: never sends and never creates an article. It replaces the body and fills the
             reply fields from the answered article; explicit to, cc, subject, type and internal win over
             those. It creates the taskbar entry when the ticket is not open.
+
+            Uses Zammad's undocumented taskbar API, tested on 7.2.2 and 7.3.1.
 
             Args:
                 params (ReplyInProgressSaveParams): ticket_id, body, content_type (plain text is
