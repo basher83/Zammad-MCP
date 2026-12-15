@@ -83,7 +83,7 @@ def _api_body(response: Any, url: str) -> dict[str, Any] | list[Any] | None:
 # stalled Zammad server cannot hang a tool call indefinitely.
 REQUEST_TIMEOUT_SECONDS = 30.0
 
-GROUPS_PAGE_SIZE = 100
+PAGE_SIZE = 100
 
 
 class ZammadClient:
@@ -569,32 +569,52 @@ class ZammadClient:
         result = self.api.organization.search(query, filters=filters)
         return list(result)
 
-    def get_groups(self) -> list[dict[str, Any]]:
-        """Get every group, walking all pages.
+    @staticmethod
+    def _read_all_pages(resource: Any) -> list[dict[str, Any]]:
+        """Read every page of a zammad_py resource.
 
         zammad_py returns 10 items per page by default, so one request misses the rest.
+        The walk stops on the first short page, which saves a request and ends against
+        a mock that ignores the page filter.
+
+        Args:
+            resource: A zammad_py resource with an ``all(filters=...)`` method.
+
+        Returns:
+            Every item the token may read; an empty list when there is none.
+        """
+        items: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            batch = list(resource.all(filters={"page": page, "per_page": PAGE_SIZE}))
+            items.extend(batch)
+            if len(batch) < PAGE_SIZE:
+                return items
+            page += 1
+
+    def get_groups(self) -> list[dict[str, Any]]:
+        """Get every group, walking all pages.
 
         Returns:
             Every group the token may read; an empty list when there is none.
         """
-        groups: list[dict[str, Any]] = []
-        page = 1
-        while True:
-            batch = list(self.api.group.all(filters={"page": page, "per_page": GROUPS_PAGE_SIZE}))
-            groups.extend(batch)
-            if len(batch) < GROUPS_PAGE_SIZE:
-                return groups
-            page += 1
+        return self._read_all_pages(self.api.group)
 
     def get_ticket_states(self) -> list[dict[str, Any]]:
-        """Get all ticket states."""
-        result = self.api.ticket_state.all()
-        return list(result)
+        """Get every ticket state, walking all pages.
+
+        Returns:
+            Every ticket state; an empty list when there is none.
+        """
+        return self._read_all_pages(self.api.ticket_state)
 
     def get_ticket_priorities(self) -> list[dict[str, Any]]:
-        """Get all ticket priorities."""
-        result = self.api.ticket_priority.all()
-        return list(result)
+        """Get every ticket priority, walking all pages.
+
+        Returns:
+            Every ticket priority; an empty list when there is none.
+        """
+        return self._read_all_pages(self.api.ticket_priority)
 
     def get_current_user(self) -> dict[str, Any]:
         """Get current authenticated user."""
