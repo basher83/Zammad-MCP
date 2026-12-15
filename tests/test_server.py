@@ -185,6 +185,38 @@ def ticket_factory():
 # ==================== BASIC TESTS ====================
 
 
+EXPECTED_TOOLS = [
+    "zammad_search_tickets",
+    "zammad_get_ticket",
+    "zammad_create_ticket",
+    "zammad_update_ticket",
+    "zammad_add_article",
+    "zammad_get_user",
+    "zammad_search_users",
+    "zammad_get_organization",
+    "zammad_search_organizations",
+    "zammad_list_groups",
+    "zammad_list_ticket_states",
+    "zammad_list_ticket_priorities",
+    "zammad_get_ticket_stats",
+    "zammad_add_ticket_tag",
+    "zammad_remove_ticket_tag",
+    "zammad_bulk_update_tickets",
+    "zammad_get_current_user",
+    "zammad_export_tickets",
+    "zammad_list_events",
+    "zammad_get_ticket_shared_draft",
+    "zammad_save_ticket_shared_draft",
+    "zammad_delete_ticket_shared_draft",
+    "zammad_list_new_ticket_drafts",
+    "zammad_get_new_ticket_draft",
+    "zammad_save_new_ticket_draft",
+    "zammad_delete_new_ticket_draft",
+    "zammad_get_reply_in_progress",
+    "zammad_save_reply_in_progress",
+]
+
+
 @pytest.mark.asyncio
 async def test_server_initialization(mock_zammad_client):
     """Test that the server initializes correctly without external dependencies."""
@@ -202,28 +234,7 @@ async def test_server_initialization(mock_zammad_client):
     assert len(tools) > 0
 
     tool_names = [tool.name for tool in tools]
-    expected_tools = [
-        "zammad_search_tickets",
-        "zammad_get_ticket",
-        "zammad_create_ticket",
-        "zammad_update_ticket",
-        "zammad_add_article",
-        "zammad_get_user",
-        "zammad_search_users",
-        "zammad_get_organization",
-        "zammad_search_organizations",
-        "zammad_list_groups",
-        "zammad_list_ticket_states",
-        "zammad_list_ticket_priorities",
-        "zammad_get_ticket_stats",
-        "zammad_add_ticket_tag",
-        "zammad_remove_ticket_tag",
-        "zammad_bulk_update_tickets",
-        "zammad_get_current_user",
-        "zammad_export_tickets",
-        "zammad_list_events",
-    ]
-    for tool in expected_tools:
+    for tool in EXPECTED_TOOLS:
         assert tool in tool_names
 
 
