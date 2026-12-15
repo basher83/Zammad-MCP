@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import pytest
 import requests
 
-from mcp_zammad.client import ZammadClient
+from mcp_zammad.client import REQUEST_TIMEOUT_SECONDS, ZammadClient
 
 URL = "https://test.zammad.com/api/v1"
 MERGE_URL = f"{URL}/ticket_merge/10/20002"
@@ -48,7 +48,7 @@ def test_merge_by_target_number(api: Mock, transport: Mock) -> None:
 
     assert result["result"] == "success"
     assert result["target_ticket"]["id"] == 20
-    transport.request.assert_called_once_with("PUT", MERGE_URL)
+    transport.request.assert_called_once_with("PUT", MERGE_URL, timeout=REQUEST_TIMEOUT_SECONDS)
     api.ticket.find.assert_not_called()
 
 
@@ -69,7 +69,9 @@ def test_merge_encodes_target_number_as_single_path_segment(
 
     client.merge_tickets(10, target_ticket_number=number)
 
-    transport.request.assert_called_once_with("PUT", f"{URL}/ticket_merge/10/{encoded}")
+    transport.request.assert_called_once_with(
+        "PUT", f"{URL}/ticket_merge/10/{encoded}", timeout=REQUEST_TIMEOUT_SECONDS
+    )
 
 
 def test_merge_by_target_id_resolves_number(api: Mock, transport: Mock) -> None:
@@ -81,7 +83,7 @@ def test_merge_by_target_id_resolves_number(api: Mock, transport: Mock) -> None:
 
     assert result["result"] == "success"
     api.ticket.find.assert_called_once_with(20)
-    transport.request.assert_called_once_with("PUT", MERGE_URL)
+    transport.request.assert_called_once_with("PUT", MERGE_URL, timeout=REQUEST_TIMEOUT_SECONDS)
 
 
 def test_merge_rejects_missing_target(api: Mock, transport: Mock) -> None:
