@@ -293,6 +293,28 @@ class Ticket(BaseModel):
     tags: list[str] | None = None
 
 
+# Keys custom_fields may not set on create: the named TicketCreate fields, the nested "article"
+# payload the client builds from the article_* fields, and the *_id aliases that would override
+# the named association (customer, group, state, priority).
+TICKET_CREATE_RESERVED_KEYS: frozenset[str] = frozenset(
+    {
+        "title",
+        "group",
+        "customer",
+        "article_body",
+        "state",
+        "priority",
+        "article_type",
+        "article_internal",
+        "article",
+        "customer_id",
+        "group_id",
+        "state_id",
+        "priority_id",
+    }
+)
+
+
 class TicketCreate(StrictBaseModel):
     """Create ticket request."""
 
@@ -340,14 +362,10 @@ class TicketCreate(StrictBaseModel):
         """
         if v is None:
             return v
-        # "article" is the nested payload key the client builds from the article_* fields.
-        # *_id aliases would override the named association (customer, group, state, priority).
-        id_aliases = {"customer_id", "group_id", "state_id", "priority_id"}
-        reserved = (set(cls.model_fields) - {"custom_fields"}) | {"article"} | id_aliases
         for name in v:
             if not name:
                 raise ValueError("custom_fields keys must be non-empty attribute names")
-            if name in reserved:
+            if name in TICKET_CREATE_RESERVED_KEYS:
                 raise ValueError(f"custom_fields key '{name}' is a built-in field; pass it as a top-level parameter")
         return v
 
