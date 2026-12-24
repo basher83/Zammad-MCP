@@ -61,6 +61,19 @@ def test_uv_hook_accepts_quoted_headers(repo: Path, quote: str) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_uv_hook_does_not_restrict_other_hooks(repo: Path) -> None:
+    """Extra properties on a different hook do not affect uv-sync."""
+    replace(
+        repo,
+        ".pre-commit-config.yaml",
+        "        stages: [post-checkout, post-merge, post-rewrite]\n",
+        "        stages: [post-checkout, post-merge, post-rewrite]\n      - id: other\n        args: [--help]\n",
+    )
+    result = run_gate(repo)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def _add_python_version(repo: Path) -> None:
     """Commit a .python-version file to the fixture repository.
 

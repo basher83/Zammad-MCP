@@ -45,6 +45,16 @@ def _append_layout(repo: Path, layout: str) -> None:
     replace(repo, ".pre-commit-config.yaml", PRE_COMMIT, PRE_COMMIT + layout)
 
 
+def _add_uv_setting(repo: Path, setting: str) -> None:
+    """Add an extra setting to the canonical uv-sync hook.
+
+    Args:
+        repo: Fixture repository root.
+        setting: YAML key and value at the hook field level.
+    """
+    replace(repo, ".pre-commit-config.yaml", PRE_COMMIT, PRE_COMMIT + f"        {setting}\n")
+
+
 UV_HOOK_BREAKS: dict[str, tuple[Callable[[Path], None], str]] = {
     "duplicate uv pin": (
         lambda r: replace(
@@ -156,4 +166,8 @@ UV_HOOK_BREAKS: dict[str, tuple[Callable[[Path], None], str]] = {
         lambda r: _append_layout(r, '      - "id": uv-sync\n        entry: uv sync\n'),
         "uv-sync",
     ),
+    "uv hook extra args": (lambda r: _add_uv_setting(r, "args: [--help]"), "uv-sync"),
+    "uv hook extra args with spaced key": (lambda r: _add_uv_setting(r, "args : [--help]"), "uv-sync"),
+    "uv hook extra files filter": (lambda r: _add_uv_setting(r, "files: ^never-match$"), "uv-sync"),
+    "uv hook extra execution property": (lambda r: _add_uv_setting(r, "verbose: true"), "uv-sync"),
 }

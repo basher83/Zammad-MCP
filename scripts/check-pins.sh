@@ -142,7 +142,7 @@ check_uv_sync_hook() {
   awk -f "$script_dir/check-uv-sync-hook.awk" .pre-commit-config.yaml && return 0
   fail "the local uv-sync hook must use the mise-pinned uv and required hook settings." \
     "Checkout, merge, and rebase need to sync .venv even with no changed files and without passing filenames to uv." \
-    "Use block-style repos and hooks lists with literal names. Keep one local uv-sync hook with entry: mise exec -- uv sync --no-active --locked, language: system, always_run: true, pass_filenames: false, and stages: [post-checkout, post-merge, post-rewrite]."
+    "Use block-style repos and hooks lists with literal names. Keep one local uv-sync hook with only name and the following fields: entry: mise exec -- uv sync --no-active --locked, language: system, always_run: true, pass_filenames: false, and stages: [post-checkout, post-merge, post-rewrite]."
 }
 
 # Run every check, then print the shared reminder and exit 1 on any failure.

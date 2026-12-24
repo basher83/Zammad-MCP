@@ -72,15 +72,19 @@ function finish_repo() {
 /^        [^[:space:]]/ {
     if (!in_hook) bad = 1
     # A multiline flow value (e.g. args) may end at the property's indentation.
-    if (/^        [\]}][[:space:]]*(#.*)?$/) next
+    if (/^        [\]}][[:space:]]*(#.*)?$/) { if (in_uv) bad = 1; next }
     if ($0 !~ /^        [[:alnum:]_-]+[[:space:]]*:/ || /^        id[[:space:]]*:/) { bad = 1; next }
-    if (in_uv && ($1 in want)) {
+    if (in_uv) {
+        # Only the display name and the exact execution fields are permitted.
+        # Extra options (e.g. args: [--help]) can silently change hook behavior.
+        if ($1 == "name:") next
+        if (!($1 in want)) { bad = 1; next }
         seen[$1]++
         if ($0 != want[$1]) bad = 1
     }
     next
 }
-/^          / { if (!in_hook) bad = 1; next }
+/^          / { if (!in_hook || in_uv) bad = 1; next }
 { bad = 1 }
 
 END {
