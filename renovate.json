@@ -23,14 +23,6 @@
             "allowedVersions": "<3.14"
         },
         {
-            "description": "Update the uv pins in mise.toml and the uv-pre-commit hook in one PR (scripts/validate.sh fails when they differ)",
-            "matchDepNames": [
-                "uv",
-                "astral-sh/uv-pre-commit"
-            ],
-            "groupName": "uv version pins"
-        },
-        {
             "description": "Require approval for FastMCP major updates; they move together with the MCP SDK major (#353)",
             "matchPackageNames": [
                 "fastmcp"

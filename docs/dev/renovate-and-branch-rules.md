@@ -42,10 +42,9 @@ Key points:
   - Use `chore(deps):` as the commit message prefix.
 - Extra repo‑specific rules:
   - Renovate does not propose Python 3.14 or later (`allowedVersions: "<3.14"`). This matches `requires-python` in `pyproject.toml`.
-  - The uv pins in `mise.toml` and the `uv-pre-commit` hook update in one PR (group `uv version pins`).
   - Major updates to `zammad-py` require explicit approval in the Dependency Dashboard.
   - Major updates to `fastmcp` require explicit approval in the Dependency Dashboard. They move together with the `mcp` major (#353).
-- `mise.toml` is the source of truth for the tool versions, and CI installs Python and uv from it with `jdx/mise-action`. `mise.lock` records checksums and download URLs, and CI installs with `--locked`, so a `mise.toml` change without a matching `mise.lock` change fails CI. `scripts/validate.sh` fails when the `uv-pre-commit` hook pins a different uv version, so a PR that updates only one uv pin fails CI.
+- `mise.toml` is the source of truth for the tool versions, and CI installs Python and uv from it with `jdx/mise-action`. `mise.lock` records checksums and download URLs, and CI installs with `--locked`, so a `mise.toml` change without a matching `mise.lock` change fails CI. The local `uv-sync` hook uses the same mise-pinned uv after checkout, merge, or rebase, so uv PRs no longer need a second hook pin (#402).
 
 ---
 
