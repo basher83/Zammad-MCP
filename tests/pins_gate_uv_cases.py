@@ -29,6 +29,22 @@ def _append_duplicate(
     replace(repo, ".pre-commit-config.yaml", PRE_COMMIT, PRE_COMMIT + duplicate)
 
 
+FLOW_HOOK = (
+    "{id: uv-sync, name: Duplicate sync, language: system, entry: uv sync --no-active --locked, "
+    "always_run: true, pass_filenames: false, stages: [post-checkout, post-merge, post-rewrite]}"
+)
+
+
+def _append_layout(repo: Path, layout: str) -> None:
+    """Append an unsupported repo or hook layout to the canonical fixture.
+
+    Args:
+        repo: Fixture repository root.
+        layout: Additional YAML text.
+    """
+    replace(repo, ".pre-commit-config.yaml", PRE_COMMIT, PRE_COMMIT + layout)
+
+
 UV_HOOK_BREAKS: dict[str, tuple[Callable[[Path], None], str]] = {
     "duplicate uv pin": (
         lambda r: replace(
@@ -110,6 +126,34 @@ UV_HOOK_BREAKS: dict[str, tuple[Callable[[Path], None], str]] = {
     ),
     "duplicate hook in quoted local repo": (
         lambda r: _append_duplicate(r, "uv-sync", repo_header='  - repo: "local"\n    hooks:\n'),
+        "uv-sync",
+    ),
+    "duplicate flow-style hook": (
+        lambda r: _append_layout(r, f"      - {FLOW_HOOK}\n"),
+        "uv-sync",
+    ),
+    "duplicate flow-style hook in second repo": (
+        lambda r: _append_layout(r, f"  - repo: local\n    hooks:\n      - {FLOW_HOOK}\n"),
+        "uv-sync",
+    ),
+    "duplicate flow-style repo": (
+        lambda r: _append_layout(r, f"  - {{repo: local, hooks: [{FLOW_HOOK}]}}\n"),
+        "uv-sync",
+    ),
+    "duplicate flow-style hooks list": (
+        lambda r: _append_layout(r, f"  - repo: local\n    hooks: [{FLOW_HOOK}]\n"),
+        "uv-sync",
+    ),
+    "duplicate indentless hooks list": (
+        lambda r: _append_layout(r, f"  - repo: local\n    hooks:\n    - {FLOW_HOOK}\n"),
+        "uv-sync",
+    ),
+    "duplicate escaped double-quoted ID": (
+        lambda r: _append_duplicate(r, r'"uv-\u0073ync"'),
+        "uv-sync",
+    ),
+    "duplicate quoted id key": (
+        lambda r: _append_layout(r, '      - "id": uv-sync\n        entry: uv sync\n'),
         "uv-sync",
     ),
 }

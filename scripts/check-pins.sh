@@ -13,6 +13,7 @@
 # files in the working tree for everything else. Exits 1 on any failure.
 
 set -euo pipefail
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
 
 status=0
@@ -137,42 +138,11 @@ check_uv_sync_hook() {
       "A separate uv version can drift from mise.toml and stall automated updates (#402)." \
       "Remove the remote hook and keep the local mise-backed uv-sync hook."
   fi
-  # Check the canonical hook block, not matching lines in other hooks.
-  # Keep this dependency-free: the gate also runs before a venv is available.
-  awk '
-    BEGIN {
-      want["entry:"] = "        entry: mise exec -- uv sync --no-active --locked"
-      want["language:"] = "        language: system"
-      want["always_run:"] = "        always_run: true"
-      want["pass_filenames:"] = "        pass_filenames: false"
-      want["stages:"] = "        stages: [post-checkout, post-merge, post-rewrite]"
-    }
-    # Normalize simple plain/quoted repository and hook names, including inline comments.
-    function scalar(line, q) {
-      sub(/^[^:]*:[[:space:]]*/, "", line)
-      sub(/[[:space:]]+#.*$/, "", line); sub(/[[:space:]]+$/, "", line)
-      q = substr(line, 1, 1)
-      if ((q == "\"" || q == "\047") && substr(line, length(line), 1) == q)
-        line = substr(line, 2, length(line) - 2)
-      return line
-    }
-    /^  - repo[[:space:]]*:/ { in_local = (scalar($0) == "local"); in_hook = 0 }
-    /^      - id[[:space:]]*:/ {
-      in_hook = in_local && (scalar($0) == "uv-sync")
-      if (in_hook) hooks++
-    }
-    in_hook && /^        [^[:space:]]/ && ($1 in want) {
-      seen[$1]++
-      if ($0 != want[$1]) bad = 1
-    }
-    END {
-      for (key in want) if (seen[key] != 1) bad = 1
-      exit (hooks != 1 || bad)
-    }
-  ' .pre-commit-config.yaml && return 0
+  # Keep the layout check dependency-free; the gate also runs before venv sync.
+  awk -f "$script_dir/check-uv-sync-hook.awk" .pre-commit-config.yaml && return 0
   fail "the local uv-sync hook must use the mise-pinned uv and required hook settings." \
     "Checkout, merge, and rebase need to sync .venv even with no changed files and without passing filenames to uv." \
-    "Keep one local uv-sync hook with entry: mise exec -- uv sync --no-active --locked, language: system, always_run: true, pass_filenames: false, and stages: [post-checkout, post-merge, post-rewrite]."
+    "Use block-style repos and hooks lists with literal names. Keep one local uv-sync hook with entry: mise exec -- uv sync --no-active --locked, language: system, always_run: true, pass_filenames: false, and stages: [post-checkout, post-merge, post-rewrite]."
 }
 
 # Run every check, then print the shared reminder and exit 1 on any failure.
