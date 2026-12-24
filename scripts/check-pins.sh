@@ -124,10 +124,33 @@ check_uv_sync_hook() {
       "A separate uv version can drift from mise.toml and stall automated updates (#402)." \
       "Remove the remote hook and keep the local mise-backed uv-sync hook."
   fi
-  grep -qE '^[[:space:]]*entry: mise exec -- uv sync --no-active --locked$' .pre-commit-config.yaml && return 0
-  fail "the local uv-sync hook must use the mise-pinned uv." \
-    "Checkout, merge, and rebase need to keep .venv in step with uv.lock using the same uv as CI." \
-    "Keep 'entry: mise exec -- uv sync --no-active --locked' in the local uv-sync hook."
+  # Check the canonical hook block, not matching lines in other hooks.
+  # Keep this dependency-free: the gate also runs before a venv is available.
+  awk '
+    BEGIN {
+      want["entry:"] = "        entry: mise exec -- uv sync --no-active --locked"
+      want["language:"] = "        language: system"
+      want["always_run:"] = "        always_run: true"
+      want["pass_filenames:"] = "        pass_filenames: false"
+      want["stages:"] = "        stages: [post-checkout, post-merge, post-rewrite]"
+    }
+    /^  - repo:/ { in_local = ($0 == "  - repo: local"); in_hook = 0 }
+    /^      - id:/ {
+      in_hook = in_local && ($0 == "      - id: uv-sync")
+      if (in_hook) hooks++
+    }
+    in_hook && /^        [^[:space:]]/ && ($1 in want) {
+      seen[$1]++
+      if ($0 != want[$1]) bad = 1
+    }
+    END {
+      for (key in want) if (seen[key] != 1) bad = 1
+      exit (hooks != 1 || bad)
+    }
+  ' .pre-commit-config.yaml && return 0
+  fail "the local uv-sync hook must use the mise-pinned uv and required hook settings." \
+    "Checkout, merge, and rebase need to sync .venv even with no changed files and without passing filenames to uv." \
+    "Keep one local uv-sync hook with entry: mise exec -- uv sync --no-active --locked, language: system, always_run: true, pass_filenames: false, and stages: [post-checkout, post-merge, post-rewrite]."
 }
 
 # Run every check, then print the shared reminder and exit 1 on any failure.

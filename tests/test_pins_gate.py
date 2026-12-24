@@ -116,6 +116,62 @@ BREAKS: dict[str, tuple[Callable[[Path], None], str]] = {
         lambda r: replace(r, ".pre-commit-config.yaml", "mise exec -- uv sync", "uv sync"),
         "mise-pinned uv",
     ),
+    "uv hook wrong stages": (
+        lambda r: replace(r, ".pre-commit-config.yaml", "post-checkout, post-merge, post-rewrite", "post-checkout"),
+        "stages",
+    ),
+    "uv hook missing stages": (
+        lambda r: replace(
+            r, ".pre-commit-config.yaml", "        stages: [post-checkout, post-merge, post-rewrite]\n", ""
+        ),
+        "stages",
+    ),
+    "uv hook skips empty changes": (
+        lambda r: replace(r, ".pre-commit-config.yaml", "always_run: true", "always_run: false"),
+        "always_run",
+    ),
+    "uv hook missing always_run": (
+        lambda r: replace(r, ".pre-commit-config.yaml", "        always_run: true\n", ""),
+        "always_run",
+    ),
+    "uv hook passes filenames": (
+        lambda r: replace(r, ".pre-commit-config.yaml", "pass_filenames: false", "pass_filenames: true"),
+        "pass_filenames",
+    ),
+    "uv hook missing pass_filenames": (
+        lambda r: replace(r, ".pre-commit-config.yaml", "        pass_filenames: false\n", ""),
+        "pass_filenames",
+    ),
+    "uv hook id missing": (
+        lambda r: replace(r, ".pre-commit-config.yaml", "id: uv-sync", "id: other"),
+        "uv-sync",
+    ),
+    "uv hook is not local": (
+        lambda r: replace(r, ".pre-commit-config.yaml", "repo: local", "repo: https://example.invalid/hooks"),
+        "uv-sync",
+    ),
+    "uv hook language is not system": (
+        lambda r: replace(r, ".pre-commit-config.yaml", "language: system", "language: python"),
+        "language",
+    ),
+    "uv hook stages only in a different hook": (
+        lambda r: replace(
+            r,
+            ".pre-commit-config.yaml",
+            "        stages: [post-checkout, post-merge, post-rewrite]",
+            "      - id: other\n        stages: [post-checkout, post-merge, post-rewrite]",
+        ),
+        "stages",
+    ),
+    "uv hook entry only in a different hook": (
+        lambda r: replace(
+            r,
+            ".pre-commit-config.yaml",
+            "id: uv-sync\n",
+            "id: uv-sync\n        entry: uv sync\n      - id: other\n",
+        ),
+        "mise-pinned uv",
+    ),
     "uv pin missing": (lambda r: replace(r, "mise.toml", 'uv = "0.12.23"', ""), "uv pin"),
 }
 
