@@ -134,9 +134,18 @@ check_uv_sync_hook() {
       want["pass_filenames:"] = "        pass_filenames: false"
       want["stages:"] = "        stages: [post-checkout, post-merge, post-rewrite]"
     }
-    /^  - repo:/ { in_local = ($0 == "  - repo: local"); in_hook = 0 }
-    /^      - id:/ {
-      in_hook = in_local && ($0 == "      - id: uv-sync")
+    # Normalize simple plain/quoted repository and hook names, including inline comments.
+    function scalar(line, q) {
+      sub(/^[^:]*:[[:space:]]*/, "", line)
+      sub(/[[:space:]]+#.*$/, "", line); sub(/[[:space:]]+$/, "", line)
+      q = substr(line, 1, 1)
+      if ((q == "\"" || q == "\047") && substr(line, length(line), 1) == q)
+        line = substr(line, 2, length(line) - 2)
+      return line
+    }
+    /^  - repo[[:space:]]*:/ { in_local = (scalar($0) == "local"); in_hook = 0 }
+    /^      - id[[:space:]]*:/ {
+      in_hook = in_local && (scalar($0) == "uv-sync")
       if (in_hook) hooks++
     }
     in_hook && /^        [^[:space:]]/ && ($1 in want) {

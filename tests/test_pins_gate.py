@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.pins_gate_support import git, make_repo, replace, run_gate
+from tests.pins_gate_uv_cases import UV_HOOK_BREAKS
 
 pytestmark = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("git") is None,
@@ -48,6 +49,16 @@ def test_uv_bump_only_updates_mise_pins(repo: Path) -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "uv 0.13.14" in result.stdout
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_uv_hook_accepts_quoted_headers(repo: Path, quote: str) -> None:
+    """Quoted literal IDs and repo names identify the same local hook."""
+    replace(repo, ".pre-commit-config.yaml", "repo: local", f"repo: {quote}local{quote} # local")
+    replace(repo, ".pre-commit-config.yaml", "id: uv-sync", f"id: {quote}uv-sync{quote} # sync")
+    result = run_gate(repo)
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def _add_python_version(repo: Path) -> None:
@@ -106,72 +117,7 @@ BREAKS: dict[str, tuple[Callable[[Path], None], str]] = {
     ),
     "floating tool version": (lambda r: replace(r, "mise.toml", '"0.5.4"', '"latest"'), "prek"),
     "version prefix": (lambda r: replace(r, "mise.toml", '"0.5.4"', '"0"'), "prek"),
-    "duplicate uv pin": (
-        lambda r: replace(
-            r, ".pre-commit-config.yaml", "repos:\n", "repos:\n  - repo: https://github.com/astral-sh/uv-pre-commit\n"
-        ),
-        "uv-pre-commit",
-    ),
-    "uv hook bypasses mise": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "mise exec -- uv sync", "uv sync"),
-        "mise-pinned uv",
-    ),
-    "uv hook wrong stages": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "post-checkout, post-merge, post-rewrite", "post-checkout"),
-        "stages",
-    ),
-    "uv hook missing stages": (
-        lambda r: replace(
-            r, ".pre-commit-config.yaml", "        stages: [post-checkout, post-merge, post-rewrite]\n", ""
-        ),
-        "stages",
-    ),
-    "uv hook skips empty changes": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "always_run: true", "always_run: false"),
-        "always_run",
-    ),
-    "uv hook missing always_run": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "        always_run: true\n", ""),
-        "always_run",
-    ),
-    "uv hook passes filenames": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "pass_filenames: false", "pass_filenames: true"),
-        "pass_filenames",
-    ),
-    "uv hook missing pass_filenames": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "        pass_filenames: false\n", ""),
-        "pass_filenames",
-    ),
-    "uv hook id missing": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "id: uv-sync", "id: other"),
-        "uv-sync",
-    ),
-    "uv hook is not local": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "repo: local", "repo: https://example.invalid/hooks"),
-        "uv-sync",
-    ),
-    "uv hook language is not system": (
-        lambda r: replace(r, ".pre-commit-config.yaml", "language: system", "language: python"),
-        "language",
-    ),
-    "uv hook stages only in a different hook": (
-        lambda r: replace(
-            r,
-            ".pre-commit-config.yaml",
-            "        stages: [post-checkout, post-merge, post-rewrite]",
-            "      - id: other\n        stages: [post-checkout, post-merge, post-rewrite]",
-        ),
-        "stages",
-    ),
-    "uv hook entry only in a different hook": (
-        lambda r: replace(
-            r,
-            ".pre-commit-config.yaml",
-            "id: uv-sync\n",
-            "id: uv-sync\n        entry: uv sync\n      - id: other\n",
-        ),
-        "mise-pinned uv",
-    ),
+    **UV_HOOK_BREAKS,
     "uv pin missing": (lambda r: replace(r, "mise.toml", 'uv = "0.12.23"', ""), "uv pin"),
 }
 
