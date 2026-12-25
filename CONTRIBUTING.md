@@ -366,7 +366,7 @@ After the Docker images are built:
 
 Follow [Semantic Versioning](https://semver.org/):
 
-- **MAJOR** (X.0.0): Breaking changes to the MCP interface
+- **MAJOR** (X.0.0): Breaking changes to the MCP interface or supported runtime requirements
 - **MINOR** (1.X.0): New features, backward compatible
 - **PATCH** (1.0.X): Bug fixes, backward compatible
 
