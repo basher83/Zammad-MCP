@@ -2,15 +2,18 @@
 
 ## Supported Versions
 
-We actively support the following versions of Zammad MCP Server with security updates:
+As of the v2.0.0 release, the following versions of Zammad MCP Server are supported:
 
 | Version | Supported          | Security Updates | End of Life |
 | ------- | ------------------ | ---------------- | ----------- |
-| 1.x     | :white_check_mark: | Active           | TBD         |
+| 2.x     | :white_check_mark: | Active           | TBD         |
+| 1.x     | :x:                | None             | v2.0.0      |
 | 0.x     | :x:                | None             | 2025-08-11  |
 | main    | :white_check_mark: | Development      | N/A         |
 
-**Note**: We recommend always using the latest stable release for production environments.
+**Note**: Active security support for 1.x ends when v2.0.0 is released. Existing 1.x Git and Docker tags
+remain available, but will not receive new security fixes. Upgrade to 2.x; see the
+[upgrade notes](CHANGELOG.md#upgrade-notes). We recommend the latest stable release for production.
 
 ## Reporting a Vulnerability
 
@@ -86,12 +89,16 @@ ZAMMAD_HTTP_TOKEN=abc123token
 
 #### Claude Desktop Configuration
 
+The pinned Git ref below is available once v2.0.0 is tagged. Until then, use an existing published
+release for stable installs, or the unpinned Git source for development as described in the
+[installation guide](README.md#installation).
+
 ```json
 {
   "mcpServers": {
     "zammad": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/basher83/zammad-mcp.git", "mcp-zammad"],
+      "args": ["--from", "git+https://github.com/basher83/zammad-mcp.git@v2.0.0", "mcp-zammad"],
       "env": {
         "ZAMMAD_URL": "https://your-instance.zammad.com/api/v1",
         "ZAMMAD_HTTP_TOKEN": "your-api-token"
@@ -277,6 +284,9 @@ locally and in CI, without advisory exclusions.
 
 ### Running Security Scans Locally
 
+The Docker Scout example uses the v2.0.0 image after it is published. Before then, substitute
+the existing image tag you deploy; for development builds, use `main` or `latest`.
+
 ```bash
 # Run all security checks
 ./scripts/quality-check.sh
@@ -286,8 +296,8 @@ uv run pip-audit               # Check for vulnerable packages
 uv run bandit -r mcp_zammad    # Static security analysis
 prek run semgrep --all-files   # Pattern-based scanning
 
-# Docker image scanning
-docker scout cves ghcr.io/basher83/zammad-mcp:latest
+# Docker image scanning (scan the version you deploy)
+docker scout cves ghcr.io/basher83/zammad-mcp:2.0.0
 ```
 
 ## GitHub Actions Security
@@ -382,11 +392,12 @@ This security policy may be updated periodically. Major changes will be announce
 
 ---
 
-**Last Updated**: 2026-09-30
-**Version**: 1.2.0
+**Last Updated**: 2026-12-25
+**Version**: 2.0.0
 
 **Changelog**:
 
+- v2.0.0 (2026-12-25): Support the 2.x release series; end active 1.x security support at the v2.0.0 release.
 - v1.2.0 (2026-09-30): Fixed CI scanner and secret descriptions, added HTTP listener and TLS verification
   guidance, replaced the pre-commit excerpt with a link
 - v1.1.0 (2025-08-11): Enhanced vulnerability reporting, added CVE process, expanded security tools documentation

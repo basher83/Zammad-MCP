@@ -74,7 +74,13 @@ Pre-configured prompts:
 
 ## Installation
 
-The Python package supports Python 3.11–3.13. The Docker image includes its own Python runtime.
+Version 2.0.0 requires Python 3.11–3.13 for package installs; Python 3.10 is no longer supported.
+The Docker image includes its own Python 3.13 runtime, regardless of the host's Python version.
+
+Use the v2.0.0 tag in the examples below once that release is published. For development builds, use the
+unpinned Git source or
+the `main`/`latest` Docker tags. See [releases](https://github.com/basher83/Zammad-MCP/releases)
+for published versions and [upgrade notes](CHANGELOG.md#upgrade-notes).
 
 ### Option 1: Run Directly with uvx (Recommended)
 
@@ -88,12 +94,12 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
 
 # Run directly from GitHub
-uvx --from git+https://github.com/basher83/zammad-mcp.git mcp-zammad
+uvx --from git+https://github.com/basher83/zammad-mcp.git@v2.0.0 mcp-zammad
 
 # Or with environment variables
 ZAMMAD_URL=https://your-instance.zammad.com/api/v1 \
 ZAMMAD_HTTP_TOKEN=your-api-token \
-uvx --from git+https://github.com/basher83/zammad-mcp.git mcp-zammad
+uvx --from git+https://github.com/basher83/zammad-mcp.git@v2.0.0 mcp-zammad
 ```
 
 ### Option 2: Docker Run
@@ -105,7 +111,7 @@ For production or containerized deployments:
 docker run --rm -i \
   -e ZAMMAD_URL=https://your-instance.zammad.com/api/v1 \
   -e ZAMMAD_HTTP_TOKEN=your-api-token \
-  ghcr.io/basher83/zammad-mcp:latest
+  ghcr.io/basher83/zammad-mcp:2.0.0
 
 # If you must skip TLS verification (self-signed / internal CA), add:
 #   -e ZAMMAD_INSECURE=true
@@ -115,12 +121,12 @@ docker run --rm -i \
   -e ZAMMAD_URL=https://your-instance.zammad.com/api/v1 \
   -e ZAMMAD_HTTP_TOKEN_FILE=/run/secrets/token \
   -v ./secrets/zammad_http_token.txt:/run/secrets/token:ro \
-  ghcr.io/basher83/zammad-mcp:latest
+  ghcr.io/basher83/zammad-mcp:2.0.0
 
 # With .env file
 docker run --rm -i \
   --env-file .env \
-  ghcr.io/basher83/zammad-mcp:latest
+  ghcr.io/basher83/zammad-mcp:2.0.0
 ```
 
 #### Docker Image Versioning
@@ -128,15 +134,18 @@ docker run --rm -i \
 The project publishes Docker images with semantic versioning:
 
 - `latest` - Latest successful build from the default branch; may be unstable
-- `1.2.3` - Specific version (recommended for production)
-- `1.2` - Latest patch of 1.2 minor release
-- `1` - Latest minor/patch of 1.x major release
+- `2.0.0` - Specific version (recommended for production)
+- `2.0` - Latest patch of the 2.0 minor release
+- `2` - Latest minor/patch of the 2.x major release
 - `main` - Latest main branch (may be unstable)
 
 ```bash
 # Recommended for production - pin to specific version
-docker pull ghcr.io/basher83/zammad-mcp:1.2.0
+docker pull ghcr.io/basher83/zammad-mcp:2.0.0
 ```
+
+Active 1.x security support ends with v2.0.0. Existing 1.x aliases remain available and are not updated
+by this release; change your configured image tag to upgrade. See the [security policy](SECURITY.md).
 
 View all versions on [GitHub Container Registry](https://github.com/basher83/Zammad-MCP/pkgs/container/zammad-mcp).
 
@@ -258,7 +267,7 @@ Add to your Claude Desktop configuration:
   "mcpServers": {
     "zammad": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/basher83/zammad-mcp.git", "mcp-zammad"],
+      "args": ["--from", "git+https://github.com/basher83/zammad-mcp.git@v2.0.0", "mcp-zammad"],
       "env": {
         "ZAMMAD_URL": "https://your-instance.zammad.com/api/v1",
         "ZAMMAD_HTTP_TOKEN": "your-api-token"
@@ -278,7 +287,7 @@ Or using Docker:
       "args": ["run", "--rm", "-i",
                "-e", "ZAMMAD_URL=https://your-instance.zammad.com/api/v1",
                "-e", "ZAMMAD_HTTP_TOKEN=your-api-token",
-               "ghcr.io/basher83/zammad-mcp:latest"]
+               "ghcr.io/basher83/zammad-mcp:2.0.0"]
     }
   }
 }
