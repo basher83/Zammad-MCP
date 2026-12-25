@@ -89,6 +89,10 @@ ZAMMAD_HTTP_TOKEN=abc123token
 
 #### Claude Desktop Configuration
 
+The pinned Git ref below is available once v2.0.0 is tagged. Until then, use an existing published
+release for stable installs, or the unpinned Git source for development as described in the
+[installation guide](README.md#installation).
+
 ```json
 {
   "mcpServers": {
@@ -279,6 +283,9 @@ locally and in CI, without advisory exclusions.
 - ⏳ **Hadolint**: Dockerfile best practices (integration pending)
 
 ### Running Security Scans Locally
+
+The Docker Scout example uses the v2.0.0 image after it is published. Before then, substitute
+the existing image tag you deploy; for development builds, use `main` or `latest`.
 
 ```bash
 # Run all security checks
