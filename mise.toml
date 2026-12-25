@@ -13,13 +13,13 @@ truncate = true
 [tools]
 python = "3.13.18"
 eza = "0.23.5"
-fd = "10.5.0"
+fd = "10.5.2"
 rg = "15.2.0"
 git-cliff = "2.14.2"
 shellcheck = "0.12.0"
 uv = "0.14.0"
 prek = "0.6.2"
-hk = "2.6.0"
+hk = "2.18.0"
 
 [env]
 _.python.venv = { path = ".venv", create = true } # create the venv if it doesn't exist
