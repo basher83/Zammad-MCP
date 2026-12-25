@@ -338,3 +338,35 @@ def test_get_groups_stops_after_the_first_short_page(mock_api: MagicMock) -> Non
 
     assert [group["id"] for group in client.get_groups()] == list(range(1, 206))
     assert resource.pages == [1, 2, 3]
+
+
+@pytest.mark.parametrize(
+    ("resource_name", "method_name"),
+    [("ticket_state", "get_ticket_states"), ("ticket_priority", "get_ticket_priorities")],
+)
+@patch("mcp_zammad.client.ZammadAPI")
+def test_lookup_lists_return_items_from_every_page(mock_api: MagicMock, resource_name: str, method_name: str) -> None:
+    """Test that states and priorities are returned beyond the first page."""
+    resource = PagedGroupResource([{"id": i} for i in range(1, 206)])
+    setattr(mock_api.return_value, resource_name, resource)
+
+    client = ZammadClient(url="https://test.zammad.com/api/v1", http_token=_TEST_AUTH_VALUE)
+
+    assert [item["id"] for item in getattr(client, method_name)()] == list(range(1, 206))
+    assert resource.pages == [1, 2, 3]
+
+
+@pytest.mark.parametrize(
+    ("resource_name", "method_name"),
+    [("ticket_state", "get_ticket_states"), ("ticket_priority", "get_ticket_priorities")],
+)
+@patch("mcp_zammad.client.ZammadAPI")
+def test_lookup_lists_stop_after_one_short_page(mock_api: MagicMock, resource_name: str, method_name: str) -> None:
+    """Test that a single short page costs exactly one request."""
+    resource = PagedGroupResource([{"id": 1}, {"id": 2}])
+    setattr(mock_api.return_value, resource_name, resource)
+
+    client = ZammadClient(url="https://test.zammad.com/api/v1", http_token=_TEST_AUTH_VALUE)
+
+    assert getattr(client, method_name)() == [{"id": 1}, {"id": 2}]
+    assert resource.pages == [1]
