@@ -1,6 +1,7 @@
 # HTTP Transport Deployment Guide
 
 This guide covers deploying the Zammad MCP server using HTTP transport for remote access and cloud deployments.
+The examples pin v2.0.0 once published; see [installation](../../README.md#installation) for version selection.
 
 ## Overview
 
@@ -43,7 +44,7 @@ MCP_HOST=127.0.0.1 \
 MCP_PORT=8000 \
 ZAMMAD_URL=https://instance.zammad.com/api/v1 \
 ZAMMAD_HTTP_TOKEN=your-token \
-uvx --from git+https://github.com/basher83/zammad-mcp.git mcp-zammad
+uvx --from git+https://github.com/basher83/zammad-mcp.git@v2.0.0 mcp-zammad
 ```
 
 Server available at: `http://127.0.0.1:8000/mcp`
@@ -73,7 +74,7 @@ docker run -d \
   -e MCP_PORT=8000 \
   -e ZAMMAD_URL=https://instance.zammad.com/api/v1 \
   -e ZAMMAD_HTTP_TOKEN=your-token \
-  ghcr.io/basher83/zammad-mcp:latest
+  ghcr.io/basher83/zammad-mcp:2.0.0
 ```
 
 Access the MCP endpoint at `http://localhost:8000/mcp`.
@@ -188,7 +189,7 @@ MCP_HOST=0.0.0.0 \
 MCP_PORT=8000 \
 ZAMMAD_URL=https://your-instance.zammad.com/api/v1 \
 ZAMMAD_HTTP_TOKEN=your-api-token \
-uvx --from git+https://github.com/basher83/zammad-mcp.git mcp-zammad
+uvx --from git+https://github.com/basher83/zammad-mcp.git@v2.0.0 mcp-zammad
 ```
 
 If Caddy runs on the same host, keep `MCP_HOST=127.0.0.1` instead.
@@ -223,7 +224,7 @@ User=www-data
 Group=www-data
 WorkingDirectory=/opt/zammad-mcp
 EnvironmentFile=/opt/zammad-mcp/.env
-ExecStart=/usr/local/bin/uvx --from git+https://github.com/basher83/zammad-mcp.git mcp-zammad
+ExecStart=/usr/local/bin/uvx --from git+https://github.com/basher83/zammad-mcp.git@v2.0.0 mcp-zammad
 Restart=always
 RestartSec=10
 
@@ -248,7 +249,7 @@ The following is a hardened illustrative Compose configuration. It differs from 
 ```yaml
 services:
   zammad-mcp:
-    image: ghcr.io/basher83/zammad-mcp:latest
+    image: ghcr.io/basher83/zammad-mcp:2.0.0
     container_name: zammad-mcp
     restart: unless-stopped
     environment:
@@ -302,7 +303,7 @@ Task definition JSON:
   "family": "zammad-mcp",
   "containerDefinitions": [{
     "name": "zammad-mcp",
-    "image": "ghcr.io/basher83/zammad-mcp:latest",
+    "image": "ghcr.io/basher83/zammad-mcp:2.0.0",
     "environment": [
       {"name": "MCP_TRANSPORT", "value": "http"},
       {"name": "MCP_HOST", "value": "0.0.0.0"},

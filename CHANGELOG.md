@@ -1,4 +1,96 @@
 
+## [2.0.0] - 2026-12-25
+
+### Upgrade notes
+
+- **Breaking: Python 3.10 is no longer supported.** Package installs require Python 3.11–3.13. Upgrade the
+  interpreter (or use the container, which bundles Python 3.13) before switching to v2.0.0.
+- The server now uses MCP SDK 2.x and FastMCP 4.x; the release locks MCP 2.4.1 and FastMCP 4.2.11.
+  Existing tool schemas and transport behavior are covered by the test suite; compatibility with every
+  MCP client is not assumed.
+- Security remediation includes updated runtime and development dependencies and separate dependency
+  audits on each supported Python version. Active 1.x security support ends with the v2.0.0 release.
+  Existing 1.x Git and Docker tags remain available, but will not receive new security fixes.
+- Docker users pinned to `1`, `1.2` or `1.2.0` must explicitly move to `2.0.0` (or the new `2.0`/`2`
+  aliases). `main` and `latest` remain rolling development builds; stable tags no longer move `latest`.
+- Client-visible fixes include complete group pagination, timeouts on knowledge-base requests, more
+  accurate queue counts and escalation guidance, and preserving literal quotes in relevant names and
+  bulk-update fields.
+
+### 🚀 Features
+
+- *(mise)* Add a cloud-setup task for cloud agent sessions
+- *(claude)* Run cloud-setup from a SessionStart hook in cloud sessions
+- *(deps)* Migrate to MCP SDK 2 and FastMCP 4
+
+### 🐛 Bug Fixes
+
+- *(deps)* Bump urllib3 and virtualenv to clear pip-audit advisories
+- *(validate)* Parse setup-uv steps as YAML and fail on missing versions
+- *(tools)* Give MCP clients usable tool descriptions
+- Correct `max_bytes` default and secret-file fallback docs, drop vacuous tests
+- *(server)* Accurate queue count, escalation prompt, and developer docstrings
+- Address verified CodeRabbit findings on queue text, prompt, and docs
+- *(docs)* Separate adjacent ledger citations so each resolves
+- *(ci)* Close gaps in the pins gate found in review
+- *(ci)* Check `UV_PYTHON` inside [env] and scan .yaml workflows
+- *(ci)* Detect quoted setup-uv and setup-python workflow steps
+- *(ci)* Fail the pins gate when the workflow scan cannot run
+- *(ci)* Reject missing workflow directory and lock all platforms
+- *(mise)* Lock the linux musl platforms in mise.lock
+- *(deps)* Restore security gates on Python 3.11 and later
+- *(mcp)* Preserve knowledge base guidance on the wire
+- *(ci)* Use mise's uv for checkout dependency sync
+- *(ci)* Enforce uv-sync hook settings
+- *(ci)* Recognize quoted uv-sync hook ids
+- *(models)* Keep quotes/apostrophes literal in bulk update and user name fields
+- *(ci)* Make the pins gate work with BusyBox grep
+- *(client)* Read every page of groups in `get_groups`
+- *(client)* Time out knowledge-base requests; share one response helper
+- *(ci)* Reject unsupported uv-sync config layouts
+- *(ci)* Allow only documented uv-sync hook fields
+- *(ci)* Reserve latest image tag for main
+
+### 💼 Other
+
+- Make mise run setup the only setup path and gate version pins
+
+### 📚 Documentation
+
+- Mark historical records, fix stale automation notes, add docs index
+- *(readme)* List KB tools and resources, link deployment guide and gates
+- Align CONTRIBUTING and ARCHITECTURE with current code and CI
+- Correct security CI claims, complete HTTP proxy guide, restructure uv scripts README
+- *(claude)* Align quality skill and commands with shipped code
+- Apply round-2 audit fixes
+- *(plans)* Use plain status lines to avoid adjacent blockquotes (MD028)
+- *(agents)* Scope code-structure limits to code and record the Python pin source of truth
+- *(agents)* Docstring and comment edits do not make a construct changed
+- Delete docs/ai-docs
+- *(maintainer)* Fold the root PR ledger into docs/maintainer
+- Fix remaining audit findings in architecture, security, and plans
+- Split the README into deployment and configuration reference pages
+- *(renovate)* Name GitHub auto-merge as the merge gate and remove canary
+- *(renovate)* Separate required-check failure from dashboard approval
+
+### 🧪 Testing
+
+- *(mcp)* Verify knowledge-base ID discovery guidance
+
+### ⚙️ Miscellaneous Tasks
+
+- Stop tracking .claude/settings.local.json
+- Gitignore .claude/settings.local.json
+- *(ci)* Remove no-op Codacy SARIF workflow
+- *(claude)* Symlink technical-documentation skill into .claude/skills
+- *(claude)* Drop `git_commit` command, slim branch-cleanup, add minimal git rules
+- Correct tooling comments and drop stale config
+- Install Python and uv in CI from mise.toml with mise-action
+- Guard the version pins with a pre-commit hook that explains each rule
+- *(renovate)* Add runner canary to observe automerge gating
+- *(renovate)* Delay runner canary on Renovate branches
+- *(renovate)* Describe canary delay as an empirical window
+
 ## [1.2.0] - 2026-09-30
 
 
