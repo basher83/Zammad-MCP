@@ -523,7 +523,7 @@ not part of the neutral global baseline.
 
 ## Interpreter
 
-Never invoke `python` or `python3` directly. Always go through `uv` (`uv run`, `uv run --script`, …).
+Never invoke `python` or `python3` directly. Always go through `uv` (`uv run`, `uv run --script`, …), except the dependency-free CI routing/bootstrap and aggregate gate: these use the hosted runner's Python standard library before any project/tool installation, so an unrelated tool change does not need a Python environment. The application tests and scans still use locked mise/uv.
 
 ## Standalone / reusable scripts
 

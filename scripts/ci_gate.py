@@ -6,7 +6,16 @@ from typing import Any
 
 
 def expected_jobs(plan: dict[str, Any]) -> dict[str, bool]:
-    """Map each CI plan field to its owning job."""
+    """Map each CI plan field to its owning job.
+
+    Args:
+        plan: Router's JSON-compatible plan.
+    Returns:
+        Job names mapped to whether execution is required.
+    Raises:
+        ValueError: Unknown validation mode.
+        KeyError: Missing plan fields.
+    """
     if plan["validate"] not in {"none", "ruff", "build", "full"} or plan["tests"] not in {"none", "smoke", "full"}:
         raise ValueError("unrecognized validation mode")
     return {
@@ -20,7 +29,17 @@ def expected_jobs(plan: dict[str, Any]) -> dict[str, bool]:
 
 
 def failures(plan: dict[str, Any], results: dict[str, Any]) -> list[str]:
-    """An unexpected skip, failure, cancellation, or missing result is a gate failure."""
+    """Reject unexpected skips, failures, cancellations, and missing results.
+
+    Args:
+        plan: Router's reported plan.
+        results: GitHub needs results.
+    Returns:
+        Descriptions of mismatches; empty when every result is expected.
+    Raises:
+        ValueError: Unknown validation mode.
+        KeyError: Missing plan fields.
+    """
     expected = expected_jobs(plan)
     return [
         f"{job}: expected {'success' if selected else 'skipped'}, got {results.get(job, {}).get('result', 'missing')}"

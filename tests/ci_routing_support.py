@@ -26,26 +26,43 @@ WORKFLOW = "jobs:\n  check:\n    steps:\n      - uses: actions/checkout@" + "a" 
 
 
 def git(*args: str) -> str:
-    """Git subprocess in a disposable fixture repo."""
+    """Run Git in a disposable fixture repo.
+
+    Args:
+        *args: Arguments to Git.
+    Returns:
+        Trimmed stdout text.
+    Raises:
+        subprocess.CalledProcessError: Git command failed.
+    """
     return subprocess.check_output(["git", *args], text=True, stderr=subprocess.PIPE).strip()
 
 
 def commit() -> str:
-    """Commit all fixture inputs."""
+    """Commit all fixture inputs.
+
+    Returns:
+        Fixture commit SHA.
+    """
     git("add", "-A")
     git("commit", "-qm", "fixture")
     return git("rev-parse", "HEAD")
 
 
 def write(path: str, content: str) -> None:
-    """Write a controlled fixture input."""
+    """Write a controlled fixture input.
+
+    Args:
+        path: Fixture-relative path.
+        content: Text to write.
+    """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
 
 
 class RoutingFixture(unittest.TestCase):
-    """Each test changes actual committed inputs, rather than mocking the classifier."""
+    """Set up real committed inputs rather than mocking the classifier."""
 
     def setUp(self) -> None:
         """Initialize a local, disposable repo with separate runtime/dev pins."""

@@ -1,6 +1,7 @@
 """Exercise the real Git/TOML classifier and aggregate without network or dependencies."""
 
 import unittest
+from itertools import product
 
 from scripts.ci_gate import failures
 from scripts.ci_route import classify, event_plan, full
@@ -11,7 +12,7 @@ class LocalToolsTest(RoutingFixture):
     """Verify the corresponding CI route using actual Git commits."""
 
     def test_local_tools(self) -> None:
-        """rg versions/checksums only do not exercise application jobs."""
+        """Skip application checks on rg version/checksum changes."""
         write("mise.toml", MISE.replace("15.2.0", "16.0.0"))
         write("mise.lock", LOCK.replace("15.2.0", "16.0.0"))
         result = classify(self.base, commit())
@@ -21,7 +22,7 @@ class LocalToolsTest(RoutingFixture):
         self.assertEqual(result["audits"], [])
 
     def test_python_patch(self) -> None:
-        """Only the changed, exactly pinned interpreter is tested and audited."""
+        """Test and audit only the changed pinned interpreter."""
         write("mise.toml", MISE.replace("3.13.18", "3.13.19"))
         write("mise.lock", LOCK.replace("3.13.18", "3.13.19"))
         result = classify(self.base, commit())
@@ -34,7 +35,7 @@ class DependencyRoutingTest(RoutingFixture):
     """Verify the corresponding CI route using actual Git commits."""
 
     def test_ruff_only(self) -> None:
-        """A Ruff-only lock update gets Ruff and development dependency audit."""
+        """Require Ruff and development audit for a Ruff-only lock update."""
         write("pyproject.toml", PROJECT.replace("0.15,<0.16", "0.17,<0.18"))
         write("uv.lock", UV_LOCK.replace("0.15,<0.16", "0.17,<0.18").replace("0.15.2", "0.17.8"))
         result = classify(self.base, commit())
@@ -45,7 +46,7 @@ class DependencyRoutingTest(RoutingFixture):
         self.assertEqual(result["audit_scope"], "dev")
 
     def test_mixed_ruff_and_runtime_lock(self) -> None:
-        """An actual runtime change escalates even if Ruff is also changed."""
+        """Escalate runtime changes even when Ruff also changes."""
         write("uv.lock", UV_LOCK.replace("0.15.2", "0.17.8").replace("2.4.1", "2.4.2"))
         result = classify(self.base, commit())
         self.assertEqual(result["tests"], "full")
@@ -66,7 +67,7 @@ class WorkflowRoutingTest(RoutingFixture):
         self.assertEqual(result["audits"], ["3.13"])
 
     def test_workflow_edit_full(self) -> None:
-        """A new workflow step is not a dependency pin bump."""
+        """Reject new workflow steps as dependency pin bumps."""
         write(".github/workflows/tests.yml", WORKFLOW + "      - run: echo change\n")
         self.assertEqual(classify(self.base, commit())["tests"], "full")
 
@@ -75,7 +76,7 @@ class PathRoutingTest(RoutingFixture):
     """Verify the corresponding CI route using actual Git commits."""
 
     def test_mix_docker_and_docs(self) -> None:
-        """A union preserves the container check without unrelated Python testing."""
+        """Preserve the container check without unrelated Python testing."""
         write("Dockerfile", "FROM scratch\n")
         write("docs/guide.md", "# Guide\n")
         result = classify(self.base, commit())
@@ -84,7 +85,7 @@ class PathRoutingTest(RoutingFixture):
         self.assertEqual(result["tests"], "none")
 
     def test_unrecognized_and_missing(self) -> None:
-        """Unknown runtime inputs and unavailable Git history fail to full."""
+        """Fall back to full validation on unknown inputs and unavailable Git history."""
         write("mcp_zammad/new.py", "print(1)\n")
         head = commit()
         self.assertEqual(classify(self.base, head)["tests"], "full")
@@ -111,43 +112,70 @@ class AdditionalNegativeTest(RoutingFixture):
     """Narrow routing requires positive evidence, not just expected filenames."""
 
     def test_non_dev_ruff_reference(self) -> None:
-        """Ruff reachable outside the root dev scope cannot use a dev-only audit."""
+        """Reject a dev-only audit when Ruff is reachable outside that scope."""
         lock = UV_LOCK.replace('name = "mcp"', 'name = "mcp"\ndependencies = [{ name = "ruff" }]')
         write("uv.lock", lock)
         self.assertEqual(classify(self.base, commit())["tests"], "full")
 
     def test_invalid_tool_lock(self) -> None:
-        """Unreadable lock evidence selects the full fallback."""
+        """Select full validation for unreadable lock evidence."""
         write("mise.lock", "bad TOML")
         self.assertEqual(classify(self.base, commit())["tests"], "full")
 
     def test_different_action(self) -> None:
-        """Changing the action identity is not a pin bump."""
+        """Reject changed action identities as pin bumps."""
         write(".github/workflows/tests.yml", WORKFLOW.replace("actions/checkout", "another/checkout"))
         self.assertEqual(classify(self.base, commit())["tests"], "full")
+
+
+class MixedRequiredTest(RoutingFixture):
+    """Preserve recognized checks alongside conservative application validation."""
+
+    def test_runtime_and_local_tools_and_docs(self) -> None:
+        """Require full application gates, rg smoke and documentation check together."""
+        write("mcp_zammad/new.py", "print(1)\n")
+        write("docs/guide.md", "# Guide\n")
+        write("mise.toml", MISE.replace("15.2.0", "16.0.0"))
+        write("mise.lock", LOCK.replace("15.2.0", "16.0.0"))
+        result = classify(self.base, commit())
+        self.assertEqual(result["tests"], "full")
+        self.assertTrue(result["docs"])
+        self.assertEqual(result["tools"], ["rg"])
+
+    def test_unreadable_python_lock_and_local_tool(self) -> None:
+        """Do not lose a proven local-tool check when another classifier fails."""
+        write("uv.lock", "bad TOML")
+        write("mise.toml", MISE.replace("15.2.0", "16.0.0"))
+        write("mise.lock", LOCK.replace("15.2.0", "16.0.0"))
+        result = classify(self.base, commit())
+        self.assertEqual(result["tests"], "full")
+        self.assertEqual(result["tools"], ["rg"])
 
 
 class GateTest(unittest.TestCase):
     """Discriminate success, expected skip, unexpected skip, and failure."""
 
     def test_required_result(self) -> None:
-        """Every selected job is independently required; no skipped-green bypass."""
-        candidate = full("fixture")
-        results = {job: {"result": "success"} for job in ("route", "validate", "tests", "security", "docker")}
-        results["local-tools"] = {"result": "skipped"}
-        self.assertEqual(failures(candidate, results), [])
-        for state in ("skipped", "failure", "cancelled"):
-            results["docker"] = {"result": state}
-            self.assertTrue(failures(candidate, results))
-        del results["docker"]
-        self.assertTrue(failures(candidate, results))
+        """Reject every failure state of each explicitly selected job independently."""
+        candidate = full("fixture", tools={"rg"})
+        jobs = ("route", "validate", "tests", "security", "docker", "local-tools")
+        passed = {job: {"result": "success"} for job in jobs}
+        self.assertEqual(failures(candidate, passed), [])
+        for job, state in product(jobs, ("skipped", "failure", "cancelled", "missing")):
+            with self.subTest(job=job, state=state):
+                results = dict(passed)
+                if state == "missing":
+                    del results[job]
+                else:
+                    results[job] = {"result": state}
+                self.assertTrue(failures(candidate, results))
 
 
 class GateUnexpectedTest(unittest.TestCase):
-    """Unneeded jobs must not silently execute."""
+    """Reject unexpected execution of unneeded jobs."""
 
     def test_unexpected_execution(self) -> None:
-        """Unselected jobs must not waste runner time and silently pass."""
+        """Reject wasteful execution of unselected jobs."""
         candidate = full("fixture", docker=False)
         results = {job: {"result": "success"} for job in ("route", "validate", "tests", "security", "docker")}
         results["local-tools"] = {"result": "skipped"}

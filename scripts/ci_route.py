@@ -16,7 +16,7 @@ from scripts.ci_inputs import (
     toml_at,
     tool_changes,
 )
-from scripts.ci_plan import VERSIONS, full, plan, union
+from scripts.ci_plan import VERSIONS, full, plan, safe_plan, union
 
 PR_MERGE_PARENT_COUNT = 2
 WORKFLOWS = frozenset(
@@ -32,7 +32,16 @@ ROOT_DOCS = frozenset({"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY
 
 
 def local_tools(base: str, head: str) -> dict[str, Any]:
-    """Separate local tool versions/artifacts from the Python and uv used by CI."""
+    """Separate local tool versions/artifacts from CI's Python and uv.
+
+    Args:
+        base: Base tree ref.
+        head: Head tree ref.
+    Returns:
+        Selected tool, interpreter, or full validation plan.
+    Raises:
+        ValueError: Unreadable or ambiguous tool metadata.
+    """
     changed = tool_changes(base, head)
     if changed is None:
         return full("unrecognized mise changes")
@@ -50,7 +59,17 @@ def local_tools(base: str, head: str) -> dict[str, Any]:
 
 
 def workflows(base: str, head: str, paths: set[str]) -> dict[str, Any]:
-    """Exercise changed pinned actions in their owning workflow, not unrelated suites."""
+    """Exercise changed pinned actions in their owning workflow.
+
+    Args:
+        base: Base tree ref.
+        head: Head tree ref.
+        paths: Changed workflow files.
+    Returns:
+        Selected workflow smoke plan or full application checks.
+    Raises:
+        subprocess.CalledProcessError: Workflow evidence unavailable.
+    """
     if not all(action_pins_only(base, head, path) for path in paths):
         return full("workflow logic or unknown workflow changes")
     tests = ".github/workflows/tests.yml" in paths
@@ -66,39 +85,57 @@ def workflows(base: str, head: str, paths: set[str]) -> dict[str, Any]:
     )
 
 
-def is_doc(path: str) -> bool:
-    """Known docs only, never arbitrary Markdown-named files in runtime paths."""
-    return path in ROOT_DOCS or (path.startswith("docs/") and path.endswith(".md"))
+def python_dependencies(base: str, head: str) -> dict[str, Any]:
+    """Select a dev-only audit only for a proven Ruff-only dependency update.
+
+    Args:
+        base: Tested base tree.
+        head: Tested head tree.
+    Returns:
+        Ruff-only or full validation plan.
+    """
+    if ruff_only(base, head):
+        return plan("Ruff-only declared/locked dev dependency", validate="ruff", audits=VERSIONS, audit_scope="dev")
+    return full("Python dependency or project policy changed")
 
 
 def classify_paths(base: str, head: str, paths: set[str]) -> dict[str, Any]:
-    """Permit narrow routes only when every changed input has an understood owner."""
+    """Combine known classes and require full application checks for unknown inputs.
+
+    Args:
+        base: Base tree ref.
+        head: Head tree ref.
+        paths: Changed paths.
+    Returns:
+        Combined validation plan.
+    """
     if not paths:
         return full("empty diff: conservative fallback")
-    docs = {path for path in paths if is_doc(path)}
+    docs = {path for path in paths if path in ROOT_DOCS or (path.startswith("docs/") and path.endswith(".md"))}
     known = docs | MISE_FILES | PYTHON_FILES | WORKFLOWS | DOCKER
-    if paths - known:
-        return full("runtime or unrecognized paths")
-    plans = []
+    plans = [full("runtime or unrecognized paths")] if paths - known else []
     if docs:
         plans.append(plan("documentation", validate="build" if "README.md" in docs else "none", docs=True))
     if paths & MISE_FILES:
-        plans.append(local_tools(base, head))
+        plans.append(safe_plan(local_tools, base, head))
     if paths & DOCKER:
         plans.append(plan("container inputs only", docker=True))
     if paths & WORKFLOWS:
-        plans.append(workflows(base, head, paths & WORKFLOWS))
+        plans.append(safe_plan(workflows, base, head, paths & WORKFLOWS))
     if paths & PYTHON_FILES:
-        plans.append(
-            plan("Ruff-only declared/locked dev dependency", validate="ruff", audits=VERSIONS, audit_scope="dev")
-            if ruff_only(base, head)
-            else full("Python dependency or project policy changed")
-        )
+        plans.append(safe_plan(python_dependencies, base, head))
     return union(plans)
 
 
 def classify(base: str, head: str) -> dict[str, Any]:
-    """Compare the checked-out tree pair and fail conservatively for any unreadable data."""
+    """Compare tested tree pairs; fall back for unreadable data.
+
+    Args:
+        base: Base tree ref.
+        head: Head tree ref.
+    Returns:
+        Selected or conservative full plan.
+    """
     try:
         paths = set(git("diff", "--name-only", "--no-renames", "-z", base, head).decode().rstrip("\0").split("\0"))
         result = classify_paths(base, head, paths - {""})
@@ -108,7 +145,16 @@ def classify(base: str, head: str) -> dict[str, Any]:
 
 
 def event_plan(event: str, before: str, expected_head: str, pr_head: str) -> dict[str, Any]:
-    """For PRs inspect the tested merge tree against its first parent, not a mutable branch."""
+    """Inspect the actual tested tree, not a mutable branch.
+
+    Args:
+        event: GitHub event name.
+        before: Push's before SHA.
+        expected_head: GitHub's tested SHA.
+        pr_head: Pull request head SHA.
+    Returns:
+        Selected or conservative full validation plan.
+    """
     try:
         head = git("rev-parse", "HEAD").decode().strip()
         if head != expected_head:
