@@ -134,42 +134,32 @@ The repository includes several GitHub Actions workflows that run automatically 
 
 | Workflow | Purpose | Triggers | Required Secrets |
 |----------|---------|----------|------------------|
-| **Tests and Coverage** | Runs tests and reports coverage | Push, PR to main, Manual | None |
-| **Security Scan** | Python security analysis | Push, PR to main, Weekly (Mon 9:00 UTC), Manual | None |
-| **Build and Publish Docker** | Builds and publishes Docker images | Push to main, tags, Manual, PR to main (build only) | None (uses GITHUB_TOKEN) |
+| **CI** | Routes validation by the tested diff and reports required gates | Push, PR to main, Manual | None |
+| **Security Scan** | Selected Python security analysis; full weekly/manual scan | CI call, Weekly (Mon 9:00 UTC), Manual | None |
+| **Container Build** | Shared dual-platform build; native smoke for validation | CI or publisher call | None (uses GITHUB_TOKEN for publication) |
+| **Build and Publish Docker Image** | Publishes Docker images | Push to main, tags, Manual | None (uses GITHUB_TOKEN) |
 
 ### Workflow Details
 
-#### 1. Tests and Coverage (`tests.yml`)
+#### 1. CI (`tests.yml`)
 
-- **Purpose**: Ensures code quality and functionality
-- **Jobs**:
-  - `validate`: runs `./scripts/validate.sh release` (lint, full coverage suite, package build) on the Python version pinned in `mise.toml`
-  - `tests`: runs the full pytest suite with coverage on a Python 3.11, 3.12, and 3.13 matrix. Each leg sets `UV_PYTHON` to its version and fails if it runs a different interpreter. It uploads coverage reports as artifacts and writes a coverage summary to the job summary
-  - `test-and-coverage`: aggregate required check that fails unless `validate` and every `tests` matrix job succeed
-- **Failure conditions**: Any gate in `validate` fails, tests fail, or coverage drops below the `fail_under` floor in `pyproject.toml`
-- **Codacy upload**: The `tests` job uploads `coverage.xml` to Codacy only when three conditions are true. The job runs on the Python 3.13 matrix leg, the run is not manual, and the `CODACY_PROJECT_TOKEN` secret is present. Forks and Dependabot PRs pass without the secret
+- `route` checks the actual tested merge tree against its first parent (or the push's before SHA). It runs the pin gate and dependency-free routing regression tests. It classifies by paths **and semantic TOML/lockfile differences**, not PR author or title. Unknown or unavailable inputs take the full route; understood mixed changes combine their required checks.
+- `validate` performs selected lint/format, types and package build (or Ruff/build only). `tests` owns full pytest coverage, so the same suite is no longer repeated in `validate`. Full matrix runs still cover Python 3.11, 3.12 and the exact mise-pinned 3.13. Action-pin smoke runs have separate reports and do not assert the full coverage floor.
+- `local-tools` installs and exercises only changed local tool pins. CI calls `security-scan.yml` and `container-build.yml` only when selected.
+- `ci-required` fails if any selected job fails, is canceled, is missing, or is skipped unexpectedly. It also rejects unexpected execution of unselected jobs. The existing `test-and-coverage` and `security-scan` contexts mirror that result until the live ruleset is migrated.
+- Full tests alone generate coverage reports suitable for Codacy. Upload is optional reporting, not a validation gate; an unavailable token or transient upload failure does not turn passing pytest into failing validation.
+
+See the [CI routing and branch-rule migration](docs/dev/renovate-and-branch-rules.md#45-ci-routing-and-required-check-migration) for the change classes and cutover checklist.
 
 #### 2. Security Scan (`security-scan.yml`)
 
-- **Purpose**: Identifies security vulnerabilities in code and dependencies
-- **Tools included**:
-  - **Bandit**: Static security analysis for Python code (HIGH/CRITICAL only)
-  - **pip-audit**: Checks isolated, locked runtime and development installs on Python 3.11, 3.12, and 3.13. Run `UV_PYTHON=3.11 ./scripts/audit-dependencies.sh <report-dir>` to check locally.
-- **Required check**: `security-scan` fails unless Bandit and every dependency audit pass
-- **Reports**: Separate dependency reports are uploaded per interpreter, and Bandit SARIF is also sent to GitHub Security
-- **Configuration**: No additional secrets required
-- **Fork Compatibility**: The job runs only in `basher83/Zammad-MCP`. Forks skip it through a repository guard
+- Bandit scans Python source for high severity findings. The audit checks isolated locked runtime and development installs on each selected Python interpreter; a proven Ruff-only dev change needs only the dev install. Full security scans remain available weekly and on demand. Run `UV_PYTHON=3.11 ./scripts/audit-dependencies.sh <report-dir>` locally for both scopes.
+- Its aggregate validates the selected security jobs before returning success to CI. Reports are separate by scope/interpreter; Bandit SARIF is sent to GitHub Security. No extra repository secrets are needed.
 
-#### 3. Build and Publish Docker (`docker-publish.yml`)
+#### 3. Container Build and Publication
 
-- **Purpose**: Automated Docker image building and publishing
-- **Triggers**:
-  - Push to main branch → builds `latest` tag
-  - Push tags (v*) → builds version-specific tags
-  - Manual dispatch → custom image building
-- **Registry**: Publishes to GitHub Container Registry (ghcr.io)
-- **Multi-platform**: Builds for linux/amd64 and linux/arm64
+- `container-build.yml` validates Docker only when selected on PRs, building amd64 and arm64 and smoke-testing the native image without network access. PR validation never authenticates to the registry, publishes, or attests.
+- `docker-publish.yml` calls the same builder on main pushes, version tags and manual dispatch. Main still publishes `main`/`latest`; version tags publish versioned aliases and attestations without moving `latest`.
 
 ### Setting Up Optional Secrets
 

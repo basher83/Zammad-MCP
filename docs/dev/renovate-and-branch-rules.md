@@ -218,21 +218,40 @@ Branch protection is configured via a ruleset named **“Protection Rules”** a
   - No code owner review.
 - **Required status checks** on PRs to `main`:
   - `test-and-coverage` (from `.github/workflows/tests.yml`).
-  - `security-scan` (from `.github/workflows/security-scan.yml`).
+  - `security-scan` (compatibility receipt from `.github/workflows/tests.yml`).
 
-> Renovate **can** automerge, but only when these required checks are passing. GitHub enforces this, not Renovate: Renovate enables GitHub auto-merge on each automerge PR, and GitHub merges as soon as the ruleset is satisfied. Other checks, such as `build-and-push`, CodeQL, and Codacy, do not hold the merge. They can still be running, or can fail, after the PR merges (observed in #392).
+> Renovate can automerge when the required checks pass. GitHub, not Renovate, enforces the rules. Previously the Docker check was not required (#392 demonstrated that an unrelated required check could finish while a non-required check was still running). CI now selects and gates the Docker build when applicable; CodeQL and Codacy static analysis remain outside the repository's required contexts.
+
+### 4.5 CI routing and required check migration
+
+The new CI workflow always reports `ci-required` and two compatibility receipts (`test-and-coverage`, `security-scan`). This is a migration, not a ruleset edit. The existing [Protection Rules](https://github.com/basher83/Zammad-MCP/rules/6521442) stay active while the replacement is tested.
+
+| Actual change | Required work |
+|---|---|
+| Local mise tool pins or locked artifacts | Pin gate, installation and smoke test of changed tools |
+| CI Python 3.13 patch | Lint/build, exact pinned interpreter tests and security audit |
+| uv or checkout hook runner | Full Python validation/security, focused changed-tool checks; container uv is independent |
+| Proven Ruff-only dev requirement and lock | Ruff lint/format and dev dependency audits |
+| Docker inputs | Dual-platform build and native smoke |
+| Known action SHA / mise version pin only | Exercise affected workflow(s), smoke tests instead of full matrix where applicable |
+| Known documentation | Pin gate, changed Markdown whitespace; package build for README |
+| Runtime, unknown, malformed, or unavailable diff | All established application gates |
+
+Understood mixed changes take the union of these plans. The router and aggregate are tested with disposable Git fixtures. The unconditional aggregate treats both unexpected skips and unexpected executions as failures, and cancellation/missing results fail closed. Manual CI runs select full validation. Main CI uses the push before/after diff; the separate main/tag image publication contract is unchanged. Weekly and manual security scans remain full.
+
+**Cutover, separately approved after verification:**
+
+1. Prove the new exact required context on a hosted PR with positive and negative controls; replay the observed change classes and measure summed job durations across revisions. Verify selected Docker failure/skip blocks the gate.
+1. Change the active default-branch ruleset from the two existing names to `ci-required`, sourced from GitHub Actions. Do not temporarily remove all required checks. Retain deletion/non-fast-forward protections, current non-strict up-to-date policy, and existing review settings. Review the admin bypass separately; no Renovate bypass is introduced.
+1. Verify a subsequent PR reports the new required context and old contexts no longer gate; then remove the legacy mirror jobs in a separate cleanup. Update this live-rules section at cutover.
+
+The aggregate is evidence about workflow outcomes, not proof against malicious edits to the classifier itself. Review routing/permission changes as CI policy, not a routine bot update.
 
 ---
 
 ## 5. Secret-Dependent CI Policy
 
-Required PR validation must not depend on repository, Codacy, Docker Hub, or publishing credentials. The repo follows this split:
-
-`test-and-coverage` is required. It runs tests, enforces the coverage threshold, and uploads coverage artifacts on every PR. The Codacy coverage upload runs only when `CODACY_PROJECT_TOKEN` is available.
-
-`security-scan` is required. It runs Bandit and dependency scanning without requiring external credentials. Uploads that rely on the built-in `GITHUB_TOKEN` remain part of the job.
-
-`Build and Publish Docker Image` validates the Docker build on PRs but only pushes images and creates attestations on non-PR events. Transient BuildKit or registry errors should be retried; they are not normally fixed by changing dependency-update PR branches.
+Required PR validation does not depend on repository, Codacy, Docker Hub, or publishing credentials. `ci-required` enforces each selected job; the compatibility contexts mirror it while migrating. Full test jobs enforce the coverage floor; smoke coverage is not treated as full coverage. Codacy upload with an available token is optional reporting, and PR container checks have read-only contents permission. Container publication and attestations only run on non-PR publisher events. Transient BuildKit or registry errors should be retried rather than editing Renovate branches.
 
 ## 6. How Renovate and Branch Rules Work Together
 
@@ -240,10 +259,10 @@ Putting it all together:
 
 1. Renovate detects an update that matches an **automerge** rule.
 2. Renovate opens a PR against `main`.
-3. GitHub runs the required checks: `Tests and Coverage` as `test-and-coverage`, and `Security Scan` as `security-scan`.
+3. GitHub routes the diff and runs applicable jobs. `ci-required` reports the gate, and the compatibility contexts mirror it while the current ruleset is active.
 4. When Renovate opens the PR, it also enables GitHub auto-merge on it (Renovate's `platformAutomerge` default, with "Allow auto-merge" on in this repository). As soon as both required checks succeed, GitHub merges the PR into `main` and closes it, without waiting for non-required checks. This is the “no visible PR” experience when updates move quickly. #392 recorded a merge 11 seconds after `test-and-coverage` passed, while a non-required check was still running.
 5. If a required check fails, GitHub does not merge the PR, and it stays open until a new commit passes.
-   A failing non-required check does not stop the merge. Watch `build-and-push` and the CodeQL and Codacy results on merged Renovate PRs, or make a check required if it must gate merges.
+   Selected container validation now gates merges. Independently reported CodeQL and Codacy results remain non-required; main publication is distinct from PR validation.
 6. Updates that require approval, such as a `zammad-py` major, MCP major, sensitive Actions update, or critical Docker image update, use `dependencyDashboardApproval: true`. Renovate does not create a branch or PR for them. They stay under "Pending Approval" on the Dependency Dashboard until someone approves them there. After approval, Renovate opens the PR. It automerges through steps 4 and 5 only if an automerge rule also matches, as for GitHub-hosted runner updates; otherwise it waits for a manual merge.
 
 This gives a clear separation between:
