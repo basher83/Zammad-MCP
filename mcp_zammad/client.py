@@ -18,6 +18,7 @@ from mcp_zammad.resilience import ResilientSession
 from mcp_zammad.resilience_config import ResilienceConfig
 
 from .audit import AuditLogger
+from .models import TICKET_CREATE_RESERVED_KEYS
 
 logger = logging.getLogger(__name__)
 
@@ -377,8 +378,32 @@ class ZammadClient:
         priority: str = "2 normal",
         article_type: str = "note",
         article_internal: bool = False,
+        custom_fields: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Create a new ticket."""
+        """Create a new ticket.
+
+        Args:
+            title: Ticket title.
+            group: Group name or ID.
+            customer: Customer email or ID. The customer must already exist.
+            article_body: Body of the first article.
+            state: Optional. State name. Defaults to "new".
+            priority: Optional. Priority name. Defaults to "2 normal".
+            article_type: Optional. Article type (note, email, phone). Defaults to "note".
+            article_internal: Optional. Whether the first article is internal. Defaults to False.
+            custom_fields: Optional. Custom object attributes sent as top-level ticket keys, for an
+                attribute Zammad Admin marks mandatory on create.
+
+        Returns:
+            The created ticket as returned by Zammad.
+
+        Raises:
+            ValueError: If a custom field name is in TICKET_CREATE_RESERVED_KEYS (a built-in key,
+                the nested article payload, or an association id alias such as customer_id).
+        """
+        for name in custom_fields or {}:
+            if name in TICKET_CREATE_RESERVED_KEYS:
+                raise ValueError(f"custom_fields key '{name}' is a built-in field; pass it as a named argument")
         ticket_data = {
             "title": title,
             "group": group,
@@ -391,6 +416,7 @@ class ZammadClient:
                 "internal": article_internal,
             },
         }
+        ticket_data.update(custom_fields or {})
 
         return dict(self.api.ticket.create(ticket_data))
 
