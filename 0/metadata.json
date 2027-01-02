@@ -1,0 +1,47 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MBA7NK9V1AH2YH7K3TZNG1GS",
+  "session_id": "01a2d476-dc82-7730-a826-8f0493d5af05",
+  "strategy": "manual-commit",
+  "created_at": "2027-01-02T03:39:07.807692Z",
+  "branch": "codex/change-aware-ci",
+  "checkpoints_count": 1,
+  "files_touched": [
+    ".github/workflows/security-scan.yml",
+    ".github/workflows/tests.yml"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.2-sol",
+  "turn_id": "40aeedbfa178",
+  "checkpoint_transcript_start": 171,
+  "transcript_lines_at_start": 171,
+  "compact_transcript_start": 39,
+  "token_usage": {
+    "input_tokens": 812,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 122226,
+    "output_tokens": 341,
+    "api_call_count": 2
+  },
+  "session_token_usage": {
+    "input_tokens": 62223,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 1200439,
+    "output_tokens": 3232,
+    "api_call_count": 25
+  },
+  "redaction": {
+    "replacements": 36,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 36,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
