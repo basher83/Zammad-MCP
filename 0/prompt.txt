@@ -1,0 +1,1 @@
+resolve conflicts on [https://github.com/basher83/Zammad-MCP/pull/441](https://github.com/basher83/Zammad-MCP/pull/441) and push back to the pr, make sure it's resolved. The migration checklist only has one item resolved what else is required to merge?
