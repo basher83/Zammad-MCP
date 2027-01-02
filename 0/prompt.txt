@@ -1,0 +1,5 @@
+coderabbit left a comment, is this a valid concern: The CI routing and container publishing changes affect how every change is validated and shipped. The hook smoke check can pass when it should fail. Confirm the narrow routes in hosted runs before switching the branch rules.
+
+---
+
+fix the checkout hook smoke check, verify it fails without the hook and passes with it, then push to #441 and make sure CI is green. leave the branch rules alone for now.
