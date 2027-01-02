@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MBAAPT77NPJMYQ28KQDEHR1F",
+  "session_id": "01a2d476-dc82-7730-a826-8f0493d5af05",
+  "strategy": "manual-commit",
+  "created_at": "2027-01-02T04:32:13.539859Z",
+  "branch": "codex/verify-docker-gate-failure",
+  "checkpoints_count": 4,
+  "files_touched": [
+    ".dockerignore"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.2-sol",
+  "turn_id": "2162a69df756",
+  "checkpoint_transcript_start": 620,
+  "transcript_lines_at_start": 620,
+  "compact_transcript_start": 130,
+  "token_usage": {
+    "input_tokens": 40559,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 5776603,
+    "output_tokens": 9421,
+    "api_call_count": 53
+  },
+  "session_token_usage": {
+    "input_tokens": 133614,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 10226722,
+    "output_tokens": 19185,
+    "api_call_count": 121
+  },
+  "redaction": {
+    "replacements": 128,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 128,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 8
+  }
+}
