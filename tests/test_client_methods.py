@@ -763,7 +763,9 @@ class TestZammadClientMethods:
         assert result[0]["count"] == 15
         assert result[1]["name"] == "billing"
         assert result[2]["name"] == "feature-request"
-        transport.request.assert_called_once_with("GET", "https://test.zammad.com/api/v1/tag_list")
+        transport.request.assert_called_once_with(
+            "GET", "https://test.zammad.com/api/v1/tag_list", timeout=REQUEST_TIMEOUT_SECONDS
+        )
 
     def test_list_tags_empty(self, mock_zammad_api: Mock) -> None:
         """Test list_tags returns empty list when no tags defined."""

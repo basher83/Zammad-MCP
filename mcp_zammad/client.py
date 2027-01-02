@@ -655,7 +655,7 @@ class ZammadClient:
             requests.HTTPError: If the API request fails (e.g., 403 Forbidden)
         """
         # Use zammad_py's internal session for authentication
-        response = self.api.session.get(f"{self.url}/tag_list")
+        response = self.api.session.get(f"{self.url}/tag_list", timeout=REQUEST_TIMEOUT_SECONDS)
         response.raise_for_status()
         return list(response.json())
 
@@ -969,7 +969,9 @@ class ZammadClient:
         # Encode as a single path segment so "/" or "?" in a caller-supplied number
         # cannot redirect the authenticated PUT to a different endpoint.
         target_segment = quote(target_ticket_number, safe="")
-        response = self.api.session.put(f"{self.url}/ticket_merge/{source_ticket_id}/{target_segment}")
+        response = self.api.session.put(
+            f"{self.url}/ticket_merge/{source_ticket_id}/{target_segment}", timeout=REQUEST_TIMEOUT_SECONDS
+        )
         response.raise_for_status()
         payload = dict(response.json())
         if payload.get("result") != "success":
