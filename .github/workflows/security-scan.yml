@@ -33,9 +33,9 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install Python and uv from mise.toml
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          version: "2026.12.17"
+          version: "2026.12.21"
           install_args: python uv
 
       - name: Install dependencies
@@ -111,9 +111,9 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install uv and the pinned 3.13 interpreter when selected
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          version: "2026.12.17"
+          version: "2026.12.21"
           install_args: ${{ matrix.python-version == '3.13' && 'python uv' || 'uv' }}
           env: false
           export_path: false
