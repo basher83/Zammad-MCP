@@ -6,6 +6,9 @@
 #   scripts/validate.sh test          # affected tests (diff vs base) or full suite
 #   scripts/validate.sh dev           # lint + affected tests (fast developer loop)
 #   scripts/validate.sh release       # lint + full coverage suite + package build
+#   scripts/validate.sh ci            # lint + package build (CI matrix owns tests)
+#   scripts/validate.sh ruff          # Ruff format + lint only
+#   scripts/validate.sh build         # package build only
 #
 # Rules (format, lint, types, coverage floor) live in pyproject.toml, and
 # tool versions live in mise.toml; this
@@ -32,6 +35,11 @@ fi
 # Version pins: scripts/check-pins.sh is the one implementation. It also runs
 # as the version-pins pre-commit hook, so a commit and CI apply the same rules.
 run_pins() { ./scripts/check-pins.sh; }
+
+run_ruff() {
+  uv run ruff format --check "${SRC_DIRS[@]}" "${CACHE_FLAG[@]}"
+  uv run ruff check "${SRC_DIRS[@]}" "${CACHE_FLAG[@]}"
+}
 
 run_lint() {
   echo "🔎 lint: ruff format --check, ruff check, mypy (parallel)"
@@ -111,6 +119,9 @@ case "${1:-dev}" in
   test) run_affected_tests ;;
   dev) run_pins; run_lint; run_affected_tests ;;
   release) run_pins; run_lint; run_full_tests; run_build ;;
-  *) echo "usage: $0 {lint|test|dev|release}" >&2; exit 2 ;;
+  ci) run_pins; run_lint; run_build ;;
+  ruff) run_pins; run_ruff ;;
+  build) run_pins; run_build ;;
+  *) echo "usage: $0 {lint|test|dev|release|ci|ruff|build}" >&2; exit 2 ;;
 esac
 echo "✅ validate ${1:-dev}: passed"

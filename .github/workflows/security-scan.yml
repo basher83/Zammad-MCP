@@ -1,10 +1,20 @@
 name: Security Scan
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_call:
+    inputs:
+      run-bandit:
+        type: boolean
+        required: true
+      run-audit:
+        type: boolean
+        required: true
+      audit-matrix:
+        type: string
+        required: true
+      audit-scope:
+        type: string
+        required: true
   schedule:
     # Run weekly on Monday at 09:00 UTC
     - cron: '0 9 * * 1'
@@ -13,7 +23,7 @@ on:
 jobs:
   bandit:
     runs-on: ubuntu-latest
-    if: github.repository == 'basher83/Zammad-MCP'
+    if: github.repository == 'basher83/Zammad-MCP' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.run-bandit)
     permissions:
       contents: read
       security-events: write
@@ -84,31 +94,40 @@ jobs:
 
   dependency-audit:
     runs-on: ubuntu-latest
-    if: github.repository == 'basher83/Zammad-MCP'
+    if: github.repository == 'basher83/Zammad-MCP' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.run-audit)
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         # Keep this aligned with the supported versions in tests.yml.
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ${{ fromJSON(inputs.audit-matrix || '["3.11", "3.12", "3.13"]') }}
     env:
       UV_PYTHON: ${{ matrix.python-version }}
+      AUDIT_EXPECTED_PYTHON: ${{ matrix.python-version }}
+      AUDIT_SCOPE: ${{ inputs.audit-scope || 'both' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - name: Install uv from mise.toml
+      - name: Install uv and the pinned 3.13 interpreter when selected
         uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           version: "2026.12.21"
-          install_args: uv
+          install_args: ${{ matrix.python-version == '3.13' && 'python uv' || 'uv' }}
           env: false
           export_path: false
           add_shims_to_path: false
 
       - name: Put the pinned uv on PATH
         run: dirname "$(mise which uv)" >> "$GITHUB_PATH"
+
+      - name: Use exact mise Python in the 3.13 leg
+        if: matrix.python-version == '3.13'
+        run: |
+          python_bin="$(mise which python)"
+          echo "UV_PYTHON=$python_bin" >> "$GITHUB_ENV"
+          echo "AUDIT_EXPECTED_PYTHON=$($python_bin -c 'import platform; print(platform.python_version())')" >> "$GITHUB_ENV"
 
       - name: Audit locked runtime and development installs
         run: ./scripts/audit-dependencies.sh "$RUNNER_TEMP/dependency-audit"
@@ -121,18 +140,22 @@ jobs:
           path: ${{ runner.temp }}/dependency-audit/*.json
 
   security-scan:
-    # Preserve the check name required by the main branch ruleset.
+    # The orchestrator relies on this result, not GitHub's skipped-job success.
     needs: [bandit, dependency-audit]
     if: always() && github.repository == 'basher83/Zammad-MCP'
     runs-on: ubuntu-latest
     permissions: {}
     steps:
-      - name: Require Bandit and every dependency audit to pass
+      - name: Require every selected security check and no unexpected jobs
         env:
           BANDIT_RESULT: ${{ needs.bandit.result }}
           AUDIT_RESULT: ${{ needs.dependency-audit.result }}
+          WANT_BANDIT: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.run-bandit }}
+          WANT_AUDIT: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.run-audit }}
         run: |
-          if [ "$BANDIT_RESULT" != "success" ] || [ "$AUDIT_RESULT" != "success" ]; then
-            echo "Bandit: $BANDIT_RESULT; dependency audit: $AUDIT_RESULT" >&2
+          if [ "$WANT_BANDIT" = true ]; then expected_bandit=success; else expected_bandit=skipped; fi
+          if [ "$WANT_AUDIT" = true ]; then expected_audit=success; else expected_audit=skipped; fi
+          if [ "$BANDIT_RESULT" != "$expected_bandit" ] || [ "$AUDIT_RESULT" != "$expected_audit" ]; then
+            echo "Bandit: $BANDIT_RESULT (expected $expected_bandit); dependency audit: $AUDIT_RESULT (expected $expected_audit)" >&2
             exit 1
           fi

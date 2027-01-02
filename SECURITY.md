@@ -315,10 +315,11 @@ The security scanning workflow (`security-scan.yml`) needs no repository secrets
 
 The repository includes automated security scanning that runs on:
 
-- Every push to main branch
-- All pull requests
-- Weekly scheduled scans (Mondays at 09:00 UTC)
-- Manual workflow dispatch
+- CI-selected security changes on pushes and pull requests (based on the actual diff, not the PR author)
+- Full scheduled scans (Mondays at 09:00 UTC)
+- Full manual security workflow dispatch
+
+Runtime and development dependency audits remain separate. A proven Ruff-only dev update selects the development audit; unclear dependency, runtime, or CI policy changes select full validation. The CI aggregate rejects a selected security job that fails or skips.
 
 ### Pre-commit Hooks
 
