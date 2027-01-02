@@ -262,7 +262,7 @@ jobs:
         run: |
           mise exec -- prek install --hook-type post-checkout
           git checkout --detach HEAD
-          mise exec -- uv run --frozen python -c 'import mcp_zammad'
+          .venv/bin/python -I -c 'import mcp_zammad'
 
   security:
     needs: route
